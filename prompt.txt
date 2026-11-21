@@ -1,0 +1,53 @@
+Create an app for exporting ray marched implicit surfaces built via
+a node-based system.  
+
+Use:
+* typescript
+* webgpu
+* nwjs
+* lint with lintrix, see /c/dev/fastlint use its npm package
+* path.ux, see /c/dev/path.ux check its remote out as a submodule
+* nstructjs, see /c/dev/nstructjs note that path.ux bundles it
+
+Use path.ux's subdividing window frame system.  User files should 
+save a copy of the nstructjs struct scripts for easier migration code.
+
+Claude.md rules:
+* Temporary comments must start with CLAUDENOTE: for later stripping
+* Keep a running debugging guide in docs/debugging.md
+* Docs go in docs/
+* Plans must be saved to the repo in docs/plans and be pressure tested by an agent
+  prior to implementation
+* Files larger then 25k must be split into smaller files, use an intelligent subdirectory layout.
+* Always write tooltips (in path.ux's datapath controller system that means setting description on 
+  controller path definitions).
+
+## App Design
+
+Use the frontend design skill when building the ux.
+
+Path.ux includes a generic node-based graph editor. Use this for the implicit surface function
+as well as shading.  It supports grouping nodes, we will support this but for now groups will
+be saved inside the file.
+
+Most settings will be saved per file.
+
+Editors:
+* Implicit function graph
+* Shader graph
+* Render canvas
+
+All editors should have side panels, I believe there's an api for that.
+
+The shader networks will generate wgsl.  They should include an expression node 
+that takes a user configurable number of inputs, a text field of an expression script and produces 
+a user configurable output.
+
+For the material system we want basic support for global illumination, emission, a sun light, ambient occlusion, shadows, etc, and ideally a path tracer renderer.  Use a basic incremental render sampling thingy where the viewport canvas continuously refines a view for a configurable number of samples before applying denoising.   
+
+## Debugging
+For debugging you can drive the app over cdp and take screenshots, do experiments where you encode debug info in pixel colors, and also renderdoc and nvidia nsight (and nsight graphics) are installed.
+
+
+
+
