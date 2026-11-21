@@ -1,0 +1,4 @@
+# pnpm 12 ignores package.json "pnpm.onlyBuiltDependencies"; postinstall permission lives here.
+allowBuilds:
+  esbuild: true
+  nw: true

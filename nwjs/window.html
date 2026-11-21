@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Implicit Explorer</title>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #15171c; }
+  </style>
+  <script type="module">
+    // platform.ts picks its backend from window.haveNwjs when the bundle evaluates,
+    // so this must run before the dynamic import below.
+    window.haveNwjs = typeof nw !== "undefined";
+
+    window.addEventListener("load", async () => {
+      const app = await import("../dist/app.js");
+      app.start();
+    });
+  </script>
+</head>
+<body></body>
+</html>

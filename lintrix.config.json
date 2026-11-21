@@ -1,0 +1,6 @@
+{
+  "$schema": "./node_modules/lintrix/schema/lintrix.config.schema.json",
+  "extends": ["lintrix:recommended"],
+  "ignores": ["extern/**", "node_modules/**", "dist/**"],
+  "project": "tsconfig.json"
+}

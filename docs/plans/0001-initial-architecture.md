@@ -1,6 +1,7 @@
 # Plan 0001: Initial architecture
 
-Status: revised after the pressure test (see the last section). Ready for phase 1.
+Status: revised after the pressure test (see the last section). Phase 1 is done; its
+results are in the Phase 1 results section.
 
 ## Goal
 
@@ -532,3 +533,21 @@ app sources, plus WebGPU probes run in headless Chrome 158 on an Intel Xe3 GPU.
 - discrete-GPU compile times
 - placeholder nodes in the graph view
 - RenderDoc and Nsight capture of NW's GPU process
+
+## Phase 1 results (2026-11-21)
+
+- **NW.js:** NW 0.115.0-sdk (Chromium 152) runs the app. WebGPU works without flags on an
+  Intel Xe3 GPU.
+- **Buffer limits:** the adapter grants 2 GiB `maxStorageBufferBindingSize` and
+  `maxBufferSize`, and the device requests them.
+- **Layout and panels:** path.ux's simple.AppState with the custom `makeScreen` produces
+  the planned three-area layout, and the dock panels render in all three editors.
+- **Async compiles:** they don't block the page in NW either. CDP evals kept answering
+  while a large `createComputePipelineAsync` was in flight.
+- **Compile blowup:** a 13-level shared-subtree chain (each level calling the previous one
+  twice, with different arguments) was still compiling after more than 5 minutes in NW's
+  Chromium. That is far worse than the pressure test's Chrome 158 numbers, which strongly
+  confirms the scope-based codegen. Phase 3 should also add a test that rejects
+  graphs whose emitted call tree is exponential.
+- **Tooling:** `tsc` 7.0.2 typechecks the path.ux sources cleanly. lintrix (WASM engine)
+  catches rule violations. Vitest imports the headless graph model.
