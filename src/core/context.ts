@@ -1,4 +1,6 @@
-import { simple, type DataAPI, type DataStruct } from "../pathux.js";
+import { simple, type ContextLike, type DataAPI, type DataStruct, type ToolStack } from "../pathux.js";
+import { structMember } from "./api_util.js";
+import { Document } from "./document/document.js";
 import type { AppState } from "./app.js";
 
 /**
@@ -8,14 +10,24 @@ import type { AppState } from "./app.js";
  */
 export class AppContext {
   get state(): AppState {
-    return window._appstate as unknown as AppState;
+    return window._appstate;
   }
 
-  static defineAPI(_api: DataAPI, strct: DataStruct) {
+  get document(): Document {
+    return window._appstate.document;
+  }
+
+  get renderSettings() {
+    return window._appstate.document.renderSettings;
+  }
+
+  static defineAPI(api: DataAPI, strct: DataStruct) {
+    structMember(strct, "document", "document", "Document", Document.defineAPI(api), "The open file's data");
     return strct;
   }
 }
 
-export type AppContextLike = AppContext & { api: DataAPI };
+/** The context type tools and widgets see once path.ux has wrapped AppContext. */
+export type AppToolContext = ContextLike<AppState, ToolStack> & AppContext;
 
 export const findEditor = simple.Editor.findEditor;

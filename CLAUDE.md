@@ -28,13 +28,23 @@ See `docs/setup.md` for first-time setup (submodule, path.ux install).
 The design and its rationale are in `docs/plans/0001-initial-architecture.md`. Read it
 before changing codegen, rendering, the file format or undo.
 
-- `extern/path.ux` is a git submodule. Import it only through `src/pathux.ts`, which is also
-  where nstructjs comes from. Never install a second nstructjs.
+- `extern/path.ux` is a git submodule. Import it only through `src/pathux.ts`, the full
+  barrel, which needs a DOM, or `src/pathux_core.ts`, the headless subset: data API, tool
+  system, nstructjs, vector math and the graph model. Code that unit tests import uses
+  `pathux_core`. Both share module instances. Never install a second nstructjs.
+- `src/core/document/` holds the saved model (`Document` and its parts). `src/core/file/`
+  holds the file format, undo snapshots and the unknown-class placeholder.
+  `src/core/undo.ts` has `DocumentToolOp`, the snapshot-undo base for tools that edit
+  the Document.
+- Struct names (`implicit.*`) are permanent once a file has been saved.
+  `tests/golden/schema.txt` catches renames; regenerate it with `UPDATE_GOLDEN=1 pnpm test`
+  only for intentional, migration-safe changes.
 - `src/core/app.ts` holds `AppState`, a subclass of path.ux's `simple.AppState`, and builds
   the default screen. `src/core/context.ts` holds the context class.
 - `src/editors/` has one directory per editor. Each editor is a path.ux `Area`, registered
   with `simple.Editor.register` and given dock panels through `definePanels`.
 - `src/render/` holds the WebGPU code. `gpu/device.ts` owns the single shared `GPUDevice`.
+- `src/theme/` holds the path.ux theme file and the dark icon sheet.
 - Build settings in `buildtools/config.mjs` are load-bearing for path.ux: `keepNames`,
   `treeShaking: false` and the `external` list. Don't change them casually.
 

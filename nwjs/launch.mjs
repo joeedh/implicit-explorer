@@ -2,7 +2,10 @@
 /**
  * Launch the app under NW.js with CDP enabled.
  *
- *   node nwjs/launch.mjs [--instance[=NAME] | --ephemeral] [--webgpu=swiftshader] [app args...]
+ *   node nwjs/launch.mjs [--instance[=NAME] | --ephemeral] [--webgpu=swiftshader] [--scale1] [app args...]
+ *
+ * - `--scale1` forces device scale factor 1, ignoring Windows display scaling. Only for
+ *   pixel-stable screenshots: on a high-DPI screen it makes everything tiny.
  *
  * - Default: this worktree's persistent profile. `--instance=NAME` uses a named
  *   sub-profile; a bare `--instance` or `--ephemeral` uses a throwaway one, deleted on exit.
@@ -24,6 +27,7 @@ for (const arg of process.argv.slice(2)) {
     else throwaway = true;
   } else if (arg === "--ephemeral") throwaway = true;
   else if (arg === "--webgpu=swiftshader") opts.webgpu = "swiftshader";
+  else if (arg === "--scale1") opts.scale1 = true;
   else if (arg.startsWith("--remote-")) {
     console.error(`[launch] refusing ${arg}: it exposes CDP to web pages`);
     process.exit(2);

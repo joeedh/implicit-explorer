@@ -1,18 +1,119 @@
 import { simple, UIBase, type ScreenArea, type Screen } from "../pathux.js";
 import { AppContext } from "./context.js";
+import { Document } from "./document/document.js";
+import { FILE_EXT, FILE_MAGIC, readFile, writeFile } from "./file/file_format.js";
+import { AppScreen } from "./screen.js";
 import { RenderEditor } from "../editors/render_editor/render_editor.js";
 import { ImplicitEditor } from "../editors/implicit_editor/implicit_editor.js";
 import { ShaderEditor } from "../editors/shader_editor/shader_editor.js";
 
+export type DocumentListener = (doc: Document) => void;
+
+/** Something whose async work must finish before undo/redo, e.g. a node view's group resolve. */
+export type SettleSource = () => Promise<void> | undefined;
+
 /**
- * Application state. Phase 1 only builds the default screen; file I/O, the document and
- * snapshot undo arrive in phase 2 (see docs/plans/0001-initial-architecture.md).
+ * Application state: the open Document, the screen, and file/undo plumbing.
+ * See docs/plans/0001-initial-architecture.md (File format, Undo).
  */
 export class AppState extends simple.AppState {
+  document: Document = Document.create();
+
+  private documentListeners = new Set<DocumentListener>();
+  private settleSources = new Set<SettleSource>();
+
   constructor() {
-    super(AppContext);
-    this.fileMagic = "IMPX";
-    this.fileExt = "implicit";
+    super(AppContext, AppScreen as unknown as typeof Screen);
+    this.fileMagic = FILE_MAGIC;
+    this.fileExt = FILE_EXT;
+  }
+
+  /** Called with the new Document whenever it is replaced (new file, load, undo). */
+  onDocumentReplaced(cb: DocumentListener): () => void {
+    this.documentListeners.add(cb);
+    return () => this.documentListeners.delete(cb);
+  }
+
+  addSettleSource(src: SettleSource): () => void {
+    this.settleSources.add(src);
+    return () => this.settleSources.delete(src);
+  }
+
+  /** Wait for pending async graph work (group resolves and saves). */
+  async settle() {
+    await Promise.all([...this.settleSources].map((s) => s()));
+  }
+
+  /**
+   * Swap in a new Document. Group instances are bound before anyone sees it, so a
+   * following undo can't hit a GroupNode whose definition is still loading.
+   */
+  async replaceDocument(doc: Document) {
+    await doc.resolveGroups();
+    this.document = doc;
+    for (const cb of this.documentListeners) {
+      cb(doc);
+    }
+    window.redraw_all?.();
+  }
+
+  async undo() {
+    await this.settle();
+    await this.toolstack.undo();
+  }
+
+  async redo() {
+    await this.settle();
+    await this.toolstack.redo();
+  }
+
+  override createNewFile() {
+    this.toolstack.reset();
+    this.makeScreen();
+    void this.replaceDocument(Document.create());
+  }
+
+  override saveFile() {
+    return Promise.resolve(writeFile({ document: this.document, screen: this.screen }));
+  }
+
+  override async loadFile(data: unknown) {
+    const bytes = typeof data === "string" ? new TextEncoder().encode(data) : (data as ArrayBuffer | ArrayBufferView);
+    const contents = readFile<Screen>(bytes);
+    if (!contents.document) {
+      throw new Error("file has no document block");
+    }
+
+    this.toolstack.reset();
+    if (contents.screen) {
+      this.installScreen(contents.screen);
+    }
+    await this.replaceDocument(contents.document);
+    return contents;
+  }
+
+  /** Swap in a screen read from a file (sequence from path.ux example/core/app.ts loadFile). */
+  private installScreen(screen: Screen) {
+    screen.ctx = this.ctx as unknown as typeof screen.ctx;
+
+    if (this.screen) {
+      this.screen.unlisten();
+      this.screen.remove();
+    }
+    this.screen = screen;
+
+    document.body.appendChild(screen);
+    screen.checkInit();
+    screen.listen();
+    screen.update();
+    screen.setCSS();
+    screen.on_resize(screen.size, [window.innerWidth, window.innerHeight]);
+
+    for (const sarea of screen.sareas) {
+      for (const area of sarea.editors) {
+        area.on_fileload(area === sarea.area);
+      }
+    }
   }
 
   /**
@@ -26,7 +127,7 @@ export class AppState extends simple.AppState {
       this.screen.remove();
     }
 
-    const screen = UIBase.createElement("simple-screen-x") as Screen;
+    const screen = UIBase.createElement(AppScreen.define().tagname) as Screen;
     this.screen = screen;
     screen.ctx = this.ctx as unknown as typeof screen.ctx;
 

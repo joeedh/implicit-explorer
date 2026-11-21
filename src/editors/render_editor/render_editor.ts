@@ -38,7 +38,31 @@ export class RenderEditor extends simple.Editor {
       flags: PanelFlags.NO_CLOSE,
       minSize: [200, undefined],
       build: (c) => {
-        c.label("Render settings appear here.");
+        c.useDataPathUndo = true;
+        const rs = "document.renderSettings";
+        c.prop(`${rs}.mode`);
+        c.prop(`${rs}.targetSamples`);
+        c.prop(`${rs}.maxBounces`);
+        c.prop(`${rs}.denoise`);
+        c.prop(`${rs}.exposure`);
+        c.prop(`${rs}.tonemap`);
+      },
+    });
+    panels.panel({
+      id: "lighting",
+      title: "Lighting",
+      dock: "right",
+      minSize: [200, undefined],
+      build: (c) => {
+        c.useDataPathUndo = true;
+        const rs = "document.renderSettings";
+        c.prop(`${rs}.sunDirection`);
+        c.prop(`${rs}.sunColor`);
+        c.prop(`${rs}.sunStrength`);
+        c.prop(`${rs}.sunAngle`);
+        c.prop(`${rs}.skyColor`);
+        c.prop(`${rs}.skyStrength`);
+        c.prop(`${rs}.aoStrength`);
       },
     });
     panels.panel({

@@ -7,15 +7,15 @@
   "main": "nwjs/window.html",
   "window": {
     "title": "Implicit Explorer",
-    "width": 1600,
-    "height": 960,
+    "width": 1280,
+    "height": 800,
     "position": "center",
     "show": false
   },
   "scripts": {
     "build": "node buildtools/esbuild.mjs",
     "watch": "node buildtools/esbuild.mjs --watch",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tests/tsconfig.json",
     "lint": "lintrix src tests",
     "test": "vitest run",
     "launch": "pnpm run build && node nwjs/launch.mjs",

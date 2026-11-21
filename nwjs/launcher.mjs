@@ -61,6 +61,7 @@ export function profileInUse(profileDir) {
  * @property {string[]} [appArgs]    extra app arguments (reach the page as nw.App.argv)
  * @property {string} [artifactsDir] where the log file and NW.js stdio go; default: profile
  * @property {number} [timeoutMs]    how long to wait for the CDP port (default 20 s)
+ * @property {boolean} [scale1]      force device scale factor 1 (pixel-stable screenshots)
  */
 
 /**
@@ -93,8 +94,10 @@ export async function launch(opts = {}) {
     APP_DIR,
     `--user-data-dir=${profileDir}`,
     '--remote-debugging-port=0',
-    '--force-device-scale-factor=1',
   ]
+  // Opt-in only: forcing 1x ignores Windows display scaling, which shrinks the window,
+  // the UI and the titlebar on high-DPI screens. Useful for pixel-stable screenshots.
+  if (opts.scale1) args.push('--force-device-scale-factor=1')
   if (opts.webgpu === 'swiftshader') {
     args.push('--use-webgpu-adapter=swiftshader', '--enable-unsafe-webgpu')
   }

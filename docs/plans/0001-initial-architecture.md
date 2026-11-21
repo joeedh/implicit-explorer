@@ -1,7 +1,7 @@
 # Plan 0001: Initial architecture
 
-Status: revised after the pressure test (see the last section). Phase 1 is done; its
-results are in the Phase 1 results section.
+Status: revised after the pressure test (see the last section). Phases 1 and 2 are done;
+results are in the per-phase results sections at the end.
 
 ## Goal
 
@@ -551,3 +551,42 @@ app sources, plus WebGPU probes run in headless Chrome 158 on an Intel Xe3 GPU.
   graphs whose emitted call tree is exponential.
 - **Tooling:** `tsc` 7.0.2 typechecks the path.ux sources cleanly. lintrix (WASM engine)
   catches rule violations. Vitest imports the headless graph model.
+
+## Phase 2 results (2026-11-21)
+
+- **Document model:** `src/core/document/` holds `Document`, `Material`, `GroupStore` /
+  `GroupEntry` and `RenderSettings`. All are registered as `implicit.*` structs and exposed
+  through the data API with tooltips.
+- **Group store:**
+  - The three seams are wired in `Document.loadSTRUCT`, in `Document.create` and in
+    `addMaterial`.
+  - Loaders are scoped by family, and refs are namespaced by family
+    (`shader_group_1`, …).
+- **File format:**
+  - `FileHelper.write` writes files.
+  - Reading uses our own loop over the same layout, because `FileHelper.read` hides the
+    `onUnknownClass` hook (see `docs/debugging.md`). A removed class now loads as an
+    `UnknownStruct` placeholder with its data intact.
+- **Phase 3 follow-up:** inside `graph.nodes`, that placeholder is not a graph Node yet.
+  Phase 3 needs a Node-shaped placeholder so the editor can show it.
+- **Tests:**
+  - round trips: file, file read from inside a larger buffer, undo snapshot
+  - version validation
+  - removed-class loading
+  - golden embedded schema in `tests/golden/schema.txt`. It covers the headless struct
+    set; the app also registers UI structs that the test doesn't import.
+- **Undo:**
+  - `DocumentToolOp` snapshots the Document. `AppState.undo` and `redo` await
+    `settle()` first, and `replaceDocument` resolves groups before notifying listeners.
+  - Verified in the app over CDP: add/undo/redo of materials, data API writes, and a
+    save → load round trip that includes the screen.
+- **Theme:**
+  - `src/theme/theme.ts`, designed with the frontend-design skill: neutral graphite
+    surfaces, an amber accent and an ice-blue focus colour, using Segoe UI Variable.
+  - `src/theme/icons.ts` makes a dark-theme copy of path.ux's icon sheet.
+- **path.ux fixes,** merged upstream; the submodule is at path.ux master `fb52e448`. The
+  Replace… and Group Designer hooks from this plan are still to do, in a later PR.
+  - joeedh/path.ux#16: VectorPanel dropped its first datapath delivery. It now has a
+    regression test in path.ux.
+  - joeedh/path.ux#17: Check hard-coded a `poppins` label font, and the dropbox glyph
+    colour is now themeable (`dropbox.GlyphColor`).
