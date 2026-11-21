@@ -2,6 +2,7 @@ import { AppState } from "./core/app.js";
 import "./core/ops/material_ops.js";
 import { applyTheme } from "./theme/theme.js";
 import { makeDarkIconSheet } from "./theme/icons.js";
+import { compileDocument, PARAMS_DECL, writeParams } from "./graph/codegen/index.js";
 
 declare const nw: { Window: { get(): { show(): void } } } | undefined;
 
@@ -14,6 +15,8 @@ export async function start() {
 
   const state = new AppState();
   window._appstate = state;
+  // for driving and inspecting the app over CDP (see docs/debugging.md)
+  (window as unknown as { _debug: unknown })._debug = { compileDocument, writeParams, PARAMS_DECL };
   state.start({
     iconsheet,
     useNativeToolTips: false,

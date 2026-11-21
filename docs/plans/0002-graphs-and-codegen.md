@@ -1,6 +1,6 @@
 # Plan 0002: Graph infrastructure, expression language and codegen (phase 3)
 
-Status: revised after the pressure test (see the last section). Ready to implement.
+Status: implemented (see Phase 3 results at the end).
 
 This plan implements phase 3 of `0001-initial-architecture.md`. It refines that plan's
 Codegen and Graph infrastructure sections using what reading path.ux's graph code turned
@@ -437,3 +437,56 @@ Xe3).
 
 - discrete-GPU compile times
 - the exact bend Jacobian (assumed to match twist)
+
+## Phase 3 results (2026-11-21)
+
+### Done and verified
+
+- **Headless tests (37 pass).** They cover:
+  - the expression language
+  - codegen: goldens, groups, nested read-through, cycles, illegal links, output rules,
+    size refusal, hash stability, slot rebinding after undo
+  - missing node and socket classes
+- **GPU validation.** All four WGSL goldens compile in NW, including a pipeline build, via
+  `tools/validate_wgsl.mjs`. The goldens include one built from every const-fold hazard
+  expression. A negative control (a literal `1.0 / 0.0`) is rejected, as it should be.
+- **CDP smoke test in the running app:**
+  - adding nodes
+  - family, MissingNode, output-node and cycle refusals
+  - expression spec edits through the op, and script edits through the datapath
+  - grouping
+  - live edits inside a definition reaching the params
+  - undo, redo, save and load
+  - compiling the live document and validating it on the GPU
+
+### Changes from the plan
+
+- **One compile path.** The front end and back end are a single pass. The compile is
+  cheap, so the renderer runs it on every change check. The hash is a hash of the WGSL
+  text, so it changes exactly when the code does. Slots hold `Node` objects, rebound on
+  every compile, rather than id paths.
+- **Two expression classes.** `ExprNode` became `ImpExpr` and `ShdExpr`, sharing
+  `ExprNodeBase`. Allowed types and defaults differ by family, so one class per family is
+  simpler than one class marked "both".
+- **Spec edits on instances.** The spec is a struct field, not a prop, so it can't be
+  overridden per group instance. `ExprSetSpecOp` refuses on instance levels. Script
+  overrides per instance work, since the script is a prop.
+- **Shader editor.** It shows the document's active material, addressed by id in its
+  graph path. It saves no material id of its own.
+- **Group Designer.** The editors build their own designer panel, so it gets the app font
+  and a clearer hint. It starts as a collapsed rail on the right.
+- **Add menus** come from one template: the header menu, Shift+A and a right-click on
+  empty canvas.
+
+### Not done yet
+
+- **Constant-folding warnings** in the expression checker. The `xm_rt` routing makes them
+  unnecessary for correctness.
+- **Bend and Displace** nodes, and their distance bounds. They come with the phase 4 node
+  set.
+- **Nested read-through.** When a definition author overrides a value inside a nested
+  instance, the copies in outer instances keep the old value until they reconcile. That
+  happens when the outer definition is next exited. A user's own instance override
+  always wins.
+- **Error display.** Codegen messages aren't shown on node frames yet. Phase 4 wires that
+  up together with `getCompilationInfo` line mapping.

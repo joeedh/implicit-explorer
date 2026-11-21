@@ -1,4 +1,5 @@
 import { nstructjs, nodegraph, type DataAPI, type DataStruct, type StructReader } from "../../pathux_core.js";
+import { structMember } from "../api_util.js";
 
 /**
  * A material: a name plus a shader graph. Materials are addressed by `id` everywhere
@@ -33,6 +34,7 @@ implicit.Material {
     const st = api.mapStruct(Material, true);
     st.int("id", "id", "ID", "Stable identifier of this material").readOnly();
     st.string("name", "name", "Name", "Display name of the material");
+    structMember(st, "graph", "graph", "Shader Graph", nodegraph.defineGraphAPI(api), "The node graph that shades this material");
     return st;
   }
 }

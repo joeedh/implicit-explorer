@@ -57,3 +57,44 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Fix:** `main.ts` awaits `iconsheet.decode()` before `AppState.start`.
 - **How to spot it next time:** icons drawn as DOM `<img>` or CSS backgrounds are fine
   while canvas-drawn ones are missing.
+
+### Saving or undoing throws "Unknown struct" after loading a file with a removed class
+
+- **Symptom:** a file that uses a node (or socket) class this build no longer has loads,
+  but the next save, snapshot undo or group copy throws `Unknown struct graph.X`.
+- **Cause:** the placeholder class was only known to the file's private STRUCT inside
+  `readFile`. Writing resolves struct names in the global `nstructjs.manager`, which
+  never saw it.
+- **Fix:** `src/core/file/unknown_class.ts` synthesizes a placeholder class per missing
+  name (`MissingNode`, `MissingSocket` or a plain struct subclass) and registers it
+  globally under the original name, with the file's extra fields appended.
+- **How to spot it next time:** `tests/unknown_class.test.ts` round-trips a removed node
+  and a removed socket through snapshot, save and reload.
+
+### App fails to start: "areaclasses[k].defineAPI is not a function"
+
+- **Symptom:** nothing appears; the console shows the error from `makeAPI` in
+  `new AppState`.
+- **Cause:** `simple.AppState` calls a static `defineAPI` on every registered area class.
+  `simple.Editor` has one, but path.ux's `NodeEditor` is a plain `Area`.
+- **Fix:** `GraphEditor` declares a static `defineAPI` that returns its struct unchanged.
+- **How to spot it next time:** any new editor that extends `Area` (not `simple.Editor`)
+  needs the same static.
+
+### Frame-all leaves nodes cut off
+
+- **Symptom:** framing the graph leaves the bottom of tall nodes outside the view.
+- **Cause:** `node.size` is the definition's default size; frames grow to fit their rows.
+  Right after a graph is shown, the frames haven't been laid out yet either.
+- **Fix:** `GraphEditor.frameAll` measures `view.frames` and runs again two animation
+  frames after the first bind.
+- **How to spot it next time:** compare `view.frames.get(id).getBoundingClientRect()` with
+  `node.size * zoom`.
+
+## Inspecting generated shaders
+
+- `window._debug.compileDocument(_appstate.document)` returns the compiled scene: `wgsl`,
+  `messages`, `slots` and `lineNodes`.
+- `node tools/validate_wgsl.mjs [file.wgsl …]` compiles WGSL in the running app, including
+  a pipeline build. With no arguments it checks the codegen goldens in
+  `tests/golden/wgsl/`.

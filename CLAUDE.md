@@ -44,6 +44,19 @@ before changing codegen, rendering, the file format or undo.
 - `src/editors/` has one directory per editor. Each editor is a path.ux `Area`, registered
   with `simple.Editor.register` and given dock panels through `definePanels`.
 - `src/render/` holds the WebGPU code. `gpu/device.ts` owns the single shared `GPUDevice`.
+- `src/graph/` is the node-graph layer, headless so tests can import it. It holds:
+  - `sockets.ts`: the app socket classes and the coercion table
+  - `base.ts`: `AppNode`, with each node's family and `emit()` codegen hook
+  - `nodes/`: the node types
+  - `expr/`: the expression language
+  - `codegen/`: graph-to-WGSL compilation
+  - `missing.ts`: placeholders for removed classes
+  The design is in `docs/plans/0002-graphs-and-codegen.md`.
+- `src/editors/graph_editor/` is the shared base of the two node editors, plus
+  `FamilyDelegate`, which keeps each graph to its family.
+- Codegen goldens live in `tests/golden/wgsl/`. Regenerate them with
+  `UPDATE_GOLDEN=1 pnpm test`, then check them on the GPU with
+  `node tools/validate_wgsl.mjs` while the app is running.
 - `src/theme/` holds the path.ux theme file and the dark icon sheet.
 - Build settings in `buildtools/config.mjs` are load-bearing for path.ux: `keepNames`,
   `treeShaking: false` and the `external` list. Don't change them casually.

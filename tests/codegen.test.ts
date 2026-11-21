@@ -29,7 +29,7 @@ function golden(name: string, text: string) {
     mkdirSync(GOLDEN_DIR, { recursive: true });
     writeFileSync(file, text);
   }
-  expect(text).toBe(readFileSync(file, "utf8"));
+  expect(text).toBe(readFileSync(file, "utf8").replace(/\r\n/g, "\n"));
 }
 
 /** An empty document: no default nodes in either graph. */

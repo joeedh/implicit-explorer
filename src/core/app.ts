@@ -20,6 +20,7 @@ export class AppState extends simple.AppState {
   document: Document = Document.create();
 
   private documentListeners = new Set<DocumentListener>();
+  private graphListeners = new Set<() => void>();
   private settleSources = new Set<SettleSource>();
 
   constructor() {
@@ -32,6 +33,21 @@ export class AppState extends simple.AppState {
   onDocumentReplaced(cb: DocumentListener): () => void {
     this.documentListeners.add(cb);
     return () => this.documentListeners.delete(cb);
+  }
+
+  /**
+   * Called after a tool changes a node's sockets in place (an expression's spec, say), so
+   * node views rebuild their frames. Replacing the document doesn't call this.
+   */
+  onGraphChanged(cb: () => void): () => void {
+    this.graphListeners.add(cb);
+    return () => this.graphListeners.delete(cb);
+  }
+
+  graphChanged() {
+    for (const cb of this.graphListeners) {
+      cb();
+    }
   }
 
   addSettleSource(src: SettleSource): () => void {
@@ -85,10 +101,11 @@ export class AppState extends simple.AppState {
     }
 
     this.toolstack.reset();
+    // document first, so editors restored with the screen bind to it on their first update
+    await this.replaceDocument(contents.document);
     if (contents.screen) {
       this.installScreen(contents.screen);
     }
-    await this.replaceDocument(contents.document);
     return contents;
   }
 

@@ -110,6 +110,8 @@ implicit.Document {
     }).description("Materials in this file, keyed by material id");
 
     st.int("activeMaterialId", "activeMaterialId", "Active Material", "ID of the material shown in shader editors by default");
+    structMember(st, "implicitGraph", "implicitGraph", "Implicit Graph", nodegraph.defineGraphAPI(api),
+      "The node graph that builds the shape");
     structMember(st, "activeMaterial", "activeMaterial", "Active Material", matStruct,
       "The material shown in shader editors by default");
     structMember(st, "renderSettings", "renderSettings", "Render Settings", RenderSettings.defineAPI(api),

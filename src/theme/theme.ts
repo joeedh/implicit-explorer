@@ -18,7 +18,7 @@ import {
  * Keys not listed fall through to path.ux's DefaultTheme (extern/path.ux/scripts/core/theme.ts).
  */
 
-const UI_FACE = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
+export const UI_FACE = "'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
 const MONO_FACE = "'Cascadia Mono', 'Cascadia Code', Consolas, monospace";
 
 function font(size: number, color: string, weight = "normal", face = UI_FACE) {
