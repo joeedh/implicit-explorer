@@ -1,0 +1,105 @@
+struct SdfHit {
+  d: f32,
+  mat: u32,
+  plocal: vec3f,
+}
+
+struct ShadeInput {
+  P: vec3f,
+  Plocal: vec3f,
+  N: vec3f,
+  V: vec3f,
+}
+
+struct Surface {
+  base_color: vec3f,
+  roughness: f32,
+  metallic: f32,
+  emission: vec3f,
+}
+
+fn sdf_empty(p: vec3f) -> SdfHit {
+  return SdfHit(1e10, 0u, p);
+}
+
+fn surface_default() -> Surface {
+  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0));
+}
+
+fn sdf_min(a: SdfHit, b: SdfHit) -> SdfHit {
+  if (a.d <= b.d) {
+    return a;
+  }
+  return b;
+}
+
+// Polynomial smooth min. Material and local point switch at the blend midpoint.
+fn sdf_smin(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
+  let kk = max(k, 1e-6);
+  let h = clamp(0.5 + 0.5 * (b.d - a.d) / kk, 0.0, 1.0);
+  let d = mix(b.d, a.d, h) - kk * h * (1.0 - h);
+  if (h >= 0.5) {
+    return SdfHit(d, a.mat, a.plocal);
+  }
+  return SdfHit(d, b.mat, b.plocal);
+}
+
+fn sdf_nearer(a: SdfHit, b: SdfHit) -> SdfHit {
+  if (abs(a.d) <= abs(b.d)) {
+    return a;
+  }
+  return b;
+}
+
+fn xm_rt(x: f32) -> f32 { return x; }
+fn xm_mod1(a: f32, b: f32) -> f32 { return select(a - b * floor(a / b), 0.0, b == 0.0); }
+fn xm_smoothstep1(e0: f32, e1: f32, x: f32) -> f32 {
+  let d = e1 - e0;
+  let t = clamp((x - e0) / select(d, 1.0, d == 0.0), 0.0, 1.0);
+  return select(t * t * (3.0 - 2.0 * t), step(e0, x), d == 0.0);
+}
+fn xm_mod2(a: vec2f, b: vec2f) -> vec2f { return select(a - b * floor(a / b), vec2f(0.0), b == vec2f(0.0)); }
+fn xm_smoothstep2(e0: vec2f, e1: vec2f, x: vec2f) -> vec2f {
+  let d = e1 - e0;
+  let t = clamp((x - e0) / select(d, vec2f(1.0), d == vec2f(0.0)), vec2f(0.0), vec2f(1.0));
+  return select(t * t * (3.0 - 2.0 * t), step(e0, x), d == vec2f(0.0));
+}
+fn xm_normalize2(v: vec2f) -> vec2f { return v * inverseSqrt(max(dot(v, v), 1e-30)); }
+fn xm_mod3(a: vec3f, b: vec3f) -> vec3f { return select(a - b * floor(a / b), vec3f(0.0), b == vec3f(0.0)); }
+fn xm_smoothstep3(e0: vec3f, e1: vec3f, x: vec3f) -> vec3f {
+  let d = e1 - e0;
+  let t = clamp((x - e0) / select(d, vec3f(1.0), d == vec3f(0.0)), vec3f(0.0), vec3f(1.0));
+  return select(t * t * (3.0 - 2.0 * t), step(e0, x), d == vec3f(0.0));
+}
+fn xm_normalize3(v: vec3f) -> vec3f { return v * inverseSqrt(max(dot(v, v), 1e-30)); }
+fn xm_mod4(a: vec4f, b: vec4f) -> vec4f { return select(a - b * floor(a / b), vec4f(0.0), b == vec4f(0.0)); }
+fn xm_smoothstep4(e0: vec4f, e1: vec4f, x: vec4f) -> vec4f {
+  let d = e1 - e0;
+  let t = clamp((x - e0) / select(d, vec4f(1.0), d == vec4f(0.0)), vec4f(0.0), vec4f(1.0));
+  return select(t * t * (3.0 - 2.0 * t), step(e0, x), d == vec4f(0.0));
+}
+fn xm_normalize4(v: vec4f) -> vec4f { return v * inverseSqrt(max(dot(v, v), 1e-30)); }
+
+fn s_1(p: vec3f) -> SdfHit {
+  let t2 = SdfHit(length(p) - params[1].x, 0u, p);
+  return t2;
+}
+
+fn sdf_root(p: vec3f) -> SdfHit {
+  let e0_q = (p + vec3f(xm_rt(0.0), sin((p.x * params[0].x)), xm_rt(0.0)));
+  let h3 = s_1(e0_q);
+  let t4 = (h3.d - xm_rt(0.1)) / max(params[2].x, 1e-3);
+  let t5 = SdfHit(t4, h3.mat, h3.plocal);
+  return t5;
+}
+
+fn material_1(si: ShadeInput) -> Surface {
+  let t6 = Surface(clamp(params[3].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[4].x, 0.0, 1.0), clamp(params[5].x, 0.0, 1.0), max(params[6].xyz, vec3f(0.0)));
+  return t6;
+}
+
+fn eval_material(id: u32, si: ShadeInput) -> Surface {
+  switch id {
+    default: { return material_1(si); }
+  }
+}

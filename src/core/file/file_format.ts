@@ -72,7 +72,6 @@ interface ReadStruct {
   parse_structs(scripts: string, defined: unknown, version: number): void;
   read_object(data: unknown, structId: number, uctx: unknown): unknown;
   onUnknownClass?: unknown;
-  onSerializeUnknown?: unknown;
 }
 
 interface Binpack {
@@ -89,7 +88,7 @@ interface Binpack {
  * Reads the FileHelper format. FileHelper.read itself can't be used: it parses the
  * embedded scripts into a private STRUCT that never sees the global manager's
  * onUnknownClass hook, so a removed class silently becomes an nstructjs dummy. This is
- * the same loop with the hooks copied onto the reading STRUCT.
+ * the same loop with the hook copied onto the reading STRUCT.
  */
 export function readFile<Screen = unknown>(data: ArrayBuffer | ArrayBufferView): FileContents<Screen> {
   installUnknownClassHandler();
@@ -115,7 +114,6 @@ export function readFile<Screen = unknown>(data: ArrayBuffer | ArrayBufferView):
 
   const struct = new ns.STRUCT();
   struct.onUnknownClass = ns.manager.onUnknownClass;
-  struct.onSerializeUnknown = ns.manager.onSerializeUnknown;
   struct.parse_structs(bp.unpack_string(view, uctx), ns.manager, fileVersion);
 
   const contents: FileContents<Screen> = { version };

@@ -851,6 +851,255 @@ skyColor : vec3;
 skyStrength : float;
 aoStrength : float;
 }
+implicit.ScalarSocket id=1672045733 {
+socketId : string;
+name : string;
+type : string;
+dir : string;
+multiSocket : bool;
+defaultProp : abstract(ToolProperty);
+VERSION : int;
+}
+implicit.VectorSocket id=1256506959 {
+socketId : string;
+name : string;
+type : string;
+dir : string;
+multiSocket : bool;
+defaultProp : abstract(ToolProperty);
+VERSION : int;
+}
+implicit.ColorSocket id=1538613703 {
+socketId : string;
+name : string;
+type : string;
+dir : string;
+multiSocket : bool;
+defaultProp : abstract(ToolProperty);
+VERSION : int;
+}
+implicit.SdfSocket id=891844043 {
+socketId : string;
+name : string;
+type : string;
+dir : string;
+multiSocket : bool;
+defaultProp : abstract(ToolProperty);
+VERSION : int;
+}
+implicit.SurfaceSocket id=363529811 {
+socketId : string;
+name : string;
+type : string;
+dir : string;
+multiSocket : bool;
+defaultProp : abstract(ToolProperty);
+VERSION : int;
+}
+graph.ImpOutput id=366376335 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpSphere id=1122032558 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpBox id=1216201877 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpUnion id=1317136963 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpSmoothUnion id=133535433 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpTransform id=736231749 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpSetMaterial id=1591125885 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpPosition id=814376769 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ShdOutput id=1607393090 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ShdPrincipled id=656023293 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ShdGeometry id=113547453 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.MathValue id=1995424130 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.MathOp id=1760079827 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.VecCompose id=482359954 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.VecSplit id=1950750909 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+implicit.ExprNodeBase id=815916147 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+inputSpec : string;
+outputType : string;
+}
+graph.ImpExpr id=408307257 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+inputSpec : string;
+outputType : string;
+}
+graph.ShdExpr id=236170315 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+inputSpec : string;
+outputType : string;
+}
 implicit.Document id=600440530 {
 implicitGraph : pathux.Graph;
 materials : array(implicit.Material);
@@ -858,4 +1107,24 @@ groups : implicit.GroupStore;
 renderSettings : implicit.RenderSettings;
 nextMaterialId : int;
 activeMaterialId : int;
+}
+implicit.MissingNode id=2069006229 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+implicit.MissingSocket id=1816158417 {
+socketId : string;
+name : string;
+type : string;
+dir : string;
+multiSocket : bool;
+defaultProp : abstract(ToolProperty);
+VERSION : int;
 }

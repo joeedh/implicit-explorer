@@ -4,6 +4,7 @@ import { GraphFamily } from "./families.js";
 import { GroupStore } from "./groups.js";
 import { Material } from "./material.js";
 import { RenderSettings } from "./render_settings.js";
+import { populateImplicitGraph, populateMaterialGraph } from "../../graph/defaults.js";
 
 /**
  * Root of the user's data: the implicit-function graph, materials (each with a shader
@@ -31,9 +32,10 @@ implicit.Document {
 }`,
   );
 
-  /** A new document with one default material. */
+  /** A new document: a sphere in the implicit graph, and one default material. */
   static create(): Document {
     const doc = new Document();
+    populateImplicitGraph(doc.implicitGraph);
     doc.addMaterial("Default");
     doc.wireGraphs();
     return doc;
@@ -66,6 +68,7 @@ implicit.Document {
 
   addMaterial(name: string): Material {
     const mat = new Material(this.nextMaterialId++, name);
+    populateMaterialGraph(mat.graph);
     this.groups.wire(mat.graph, GraphFamily.SHADER);
     this.materials.push(mat);
     if (this.materials.length === 1) {

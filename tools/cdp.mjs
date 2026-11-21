@@ -12,12 +12,12 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { worktreeProfileDir } from "../nwjs/profile_dir.mjs";
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-function resolvePort(args) {
+export function resolvePort(args) {
   const i = args.indexOf("--port");
   if (i >= 0) {
     const port = Number(args[i + 1]);
@@ -34,14 +34,14 @@ function resolvePort(args) {
   return Number.parseInt(text.split("\n")[0], 10);
 }
 
-async function pageTarget(port) {
+export async function pageTarget(port) {
   const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   const page = list.find((t) => t.type === "page" && t.url.includes("window.html")) ?? list.find((t) => t.type === "page");
   if (!page) throw new Error(`no page target on port ${port}`);
   return page;
 }
 
-class Cdp {
+export class Cdp {
   constructor(ws) {
     this.ws = ws;
     this.nextId = 1;
@@ -129,4 +129,12 @@ async function main() {
   }
 }
 
-await main();
+/** Connects to the app page; resolves the port like the CLI (args may carry --port/--profile). */
+export async function connectApp(args = []) {
+  const port = resolvePort(args);
+  return Cdp.connect((await pageTarget(port)).webSocketDebuggerUrl);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
+}

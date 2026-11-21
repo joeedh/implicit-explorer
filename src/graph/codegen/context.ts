@@ -1,0 +1,64 @@
+import type { GraphFamily } from "../../core/document/families.js";
+
+/** WGSL for each output socket, keyed by socket name. */
+export type EmitOutputs = Record<string, string>;
+
+/**
+ * What a node's emit() sees. All WGSL it receives is a plain name or a parenthesized
+ * expression, so it can be dropped into larger expressions without further quoting.
+ */
+export interface EmitContext {
+  readonly family: GraphFamily;
+
+  /** The point under evaluation (vec3f) in implicit graphs. */
+  readonly p: string;
+
+  /** The ShadeInput variable in shader graphs. */
+  readonly si: string;
+
+  /**
+   * The value of an input socket as WGSL of the socket's own type: the linked source,
+   * coerced; or the socket's default, as a live parameter; or an empty shape for an
+   * unlinked shape input.
+   */
+  input(name: string): string;
+
+  /** Whether an input has a source; an unlinked one reads its default. */
+  linked(name: string): boolean;
+
+  /** A numeric prop (by key) as a live parameter: f32, vec3f or vec4f WGSL. */
+  param(key: string): string;
+
+  /**
+   * A block of `width` vec4f parameters computed on the CPU by pack(), which runs on every
+   * upload and must return width * 4 numbers. Returns the index of the first vec4f.
+   */
+  packed(width: number, pack: () => number[]): number;
+
+  /** A prop's current value, read through group definitions. For pack() and constants. */
+  read(key: string): unknown;
+
+  /**
+   * A prop whose value changes the generated code (an enum choosing a code path). The
+   * value ends up in the WGSL text, so changing it recompiles.
+   */
+  constant(key: string): unknown;
+
+  /** Binds expr to a new variable in the current function and returns its name. */
+  temp(expr: string): string;
+
+  /**
+   * Evaluates a shape input at another point. The subtree feeding it is emitted once, in its
+   * own function; this returns the SdfHit variable for the call.
+   */
+  sdfAt(input: string, point: string): string;
+
+  /** Assigns a unique WGSL name for this emission, for lets the node writes itself. */
+  uniqueName(hint: string): string;
+
+  /** Appends a statement to the current function. */
+  line(stmt: string): void;
+
+  error(message: string): void;
+  warn(message: string): void;
+}
