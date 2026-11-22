@@ -1,5 +1,5 @@
 import type { nodegraph } from "../pathux_core.js";
-import { ImpOutput, ImpSphere } from "./nodes/implicit.js";
+import { ImpOutput, ImpSphere } from "./nodes/implicit/index.js";
 import { ShdOutput, ShdPrincipled } from "./nodes/shader.js";
 import "./nodes/index.js";
 

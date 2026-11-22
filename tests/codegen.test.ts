@@ -1,10 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { nodegraph } from "../src/pathux_core.js";
 import { Document } from "../src/core/document/document.js";
 import { GraphFamily } from "../src/core/document/families.js";
 import { restoreDocument, snapshotDocument } from "../src/core/file/snapshot.js";
-import { compileDocument, compileScene, readNodeProp, SIZE_LIMIT, writeParams, type CompiledScene } from "../src/graph/codegen/index.js";
+import { compileDocument, compileScene, readNodeProp, SIZE_LIMIT } from "../src/graph/codegen/index.js";
+import { add, emptyDoc, errors, golden, link, params } from "./helpers.js";
 import {
   ImpExpr,
   ImpOutput,
@@ -18,48 +18,6 @@ import {
 } from "../src/graph/nodes/index.js";
 
 type Node = nodegraph.Node;
-type Graph = nodegraph.Graph;
-
-const GOLDEN_DIR = new URL("./golden/wgsl/", import.meta.url);
-
-/** Compares against tests/golden/wgsl/<name>.wgsl; UPDATE_GOLDEN=1 rewrites it. */
-function golden(name: string, text: string) {
-  const file = new URL(`${name}.wgsl`, GOLDEN_DIR);
-  if (process.env.UPDATE_GOLDEN === "1") {
-    mkdirSync(GOLDEN_DIR, { recursive: true });
-    writeFileSync(file, text);
-  }
-  expect(text).toBe(readFileSync(file, "utf8").replace(/\r\n/g, "\n"));
-}
-
-/** An empty document: no default nodes in either graph. */
-function emptyDoc(): Document {
-  const doc = Document.create();
-  for (const n of [...doc.implicitGraph.nodes]) {
-    doc.implicitGraph.remove(n);
-  }
-  return doc;
-}
-
-function add<T extends Node>(graph: Graph, node: T, x = 0): T {
-  node.pos[0] = x;
-  graph.add(node);
-  return node;
-}
-
-function link(graph: Graph, src: Node, srcKey: string, dst: Node, dstKey: string) {
-  graph.connect(src.outputs[srcKey], dst.inputs[dstKey]);
-}
-
-function errors(scene: CompiledScene): string[] {
-  return scene.messages.filter((m) => !m.warning).map((m) => m.message);
-}
-
-function params(scene: CompiledScene): Float32Array {
-  const out = new Float32Array(scene.paramCount * 4);
-  writeParams(scene, out);
-  return out;
-}
 
 /** Sphere → Transform → Set Material → Output. */
 function basicScene() {

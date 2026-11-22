@@ -44,6 +44,33 @@ fn sdf_smin(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
   return SdfHit(d, b.mat, b.plocal);
 }
 
+fn sdf_max(a: SdfHit, b: SdfHit) -> SdfHit {
+  if (a.d >= b.d) {
+    return a;
+  }
+  return b;
+}
+
+// A minus B: where B's surface bounds the result (the cut face), B supplies the material.
+fn sdf_sub(a: SdfHit, b: SdfHit) -> SdfHit {
+  if (a.d >= -b.d) {
+    return a;
+  }
+  return SdfHit(-b.d, b.mat, b.plocal);
+}
+
+fn sdf_neg(a: SdfHit) -> SdfHit {
+  return SdfHit(-a.d, a.mat, a.plocal);
+}
+
+fn sdf_smax(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
+  return sdf_neg(sdf_smin(sdf_neg(a), sdf_neg(b), k));
+}
+
+fn sdf_ssub(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
+  return sdf_neg(sdf_smin(sdf_neg(a), b, k));
+}
+
 fn sdf_nearer(a: SdfHit, b: SdfHit) -> SdfHit {
   if (abs(a.d) <= abs(b.d)) {
     return a;

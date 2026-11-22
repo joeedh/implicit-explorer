@@ -896,17 +896,6 @@ multiSocket : bool;
 defaultProp : abstract(ToolProperty);
 VERSION : int;
 }
-graph.ImpOutput id=366376335 {
-id : string;
-label : optional(string);
-pos : vec2;
-size : vec2;
-typeVersion : int;
-props : array(abstract(ToolProperty));
-inputs : array(abstract(pathux.NodeSocketBase));
-outputs : array(abstract(pathux.NodeSocketBase));
-VERSION : int;
-}
 graph.ImpSphere id=1122032558 {
 id : string;
 label : optional(string);
@@ -929,7 +918,73 @@ inputs : array(abstract(pathux.NodeSocketBase));
 outputs : array(abstract(pathux.NodeSocketBase));
 VERSION : int;
 }
+graph.ImpTorus id=984264465 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpCylinder id=642406170 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpCapsule id=1373686455 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpPlane id=1348319019 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
 graph.ImpUnion id=1317136963 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpIntersect id=374259672 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpSubtract id=447143527 {
 id : string;
 label : optional(string);
 pos : vec2;
@@ -951,7 +1006,73 @@ inputs : array(abstract(pathux.NodeSocketBase));
 outputs : array(abstract(pathux.NodeSocketBase));
 VERSION : int;
 }
+graph.ImpSmoothIntersect id=1676017651 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpSmoothSubtract id=181223237 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
 graph.ImpTransform id=736231749 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpRepeat id=839768420 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpTwist id=1248997323 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpBend id=1311907921 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpOutput id=366376335 {
 id : string;
 label : optional(string);
 pos : vec2;
@@ -974,6 +1095,17 @@ outputs : array(abstract(pathux.NodeSocketBase));
 VERSION : int;
 }
 graph.ImpPosition id=814376769 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ImpDisplace id=1712876989 {
 id : string;
 label : optional(string);
 pos : vec2;
