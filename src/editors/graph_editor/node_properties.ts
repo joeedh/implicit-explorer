@@ -3,6 +3,7 @@ import { ExprSetSpecOp, type ExprSpec } from "../../core/ops/expr_ops.js";
 import type { AppToolContext } from "../../core/context.js";
 import { EXPR_TYPES, ExprNodeBase, specProblem, type ExprInput } from "../../graph/nodes/expr_node.js";
 import type { WireType } from "../../graph/sockets.js";
+import type { NodeMessage } from "../../graph/codegen/index.js";
 
 export interface NodePropertiesArgs {
   graph: nodegraph.Graph | undefined;
@@ -11,6 +12,8 @@ export interface NodePropertiesArgs {
   selectedCount: number;
   /** False on a group instance level, which takes value edits only. */
   editable: boolean;
+  /** Compiler messages about this node. */
+  messages: readonly NodeMessage[];
 }
 
 const TYPE_LABELS: Record<WireType, string> = {
@@ -43,6 +46,12 @@ export function buildNodeProperties(panel: Container, args: NodePropertiesArgs) 
     const l = panel.label(desc);
     l.style.opacity = "0.7";
     l.style.whiteSpace = "normal";
+  }
+
+  for (const m of args.messages) {
+    const l = panel.label(m.warning ? `Warning: ${m.message}` : m.message);
+    l.style.whiteSpace = "normal";
+    l.style.color = m.warning ? "rgb(232, 176, 64)" : "rgb(232, 92, 74)";
   }
 
   const base = `${graphPath}.nodes[${JSON.stringify(node.id)}].props`;

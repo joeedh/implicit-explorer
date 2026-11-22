@@ -5,6 +5,12 @@ export enum RenderMode {
   PATH_TRACE = 1,
 }
 
+export enum DebugView {
+  NONE = 0,
+  STEPS = 1,
+  NORMALS = 2,
+}
+
 export enum Tonemap {
   AGX = 0,
   ACES = 1,
@@ -14,6 +20,8 @@ export enum Tonemap {
 /** Per-file render settings. Cameras live in each render editor, not here. */
 export class RenderSettings {
   mode = RenderMode.PREVIEW;
+  /** Samples per pixel the preview accumulates before it stops. */
+  previewSamples = 32;
   targetSamples = 256;
   maxBounces = 4;
   denoise = true;
@@ -29,6 +37,7 @@ export class RenderSettings {
   skyColor = new Vector3([0.45, 0.6, 0.85]);
   skyStrength = 1.0;
   aoStrength = 1.0;
+  debugView = DebugView.NONE;
 
   static STRUCT = nstructjs.inlineRegister(
     this,
@@ -47,6 +56,8 @@ implicit.RenderSettings {
   skyColor      : vec3;
   skyStrength   : float;
   aoStrength    : float;
+  previewSamples: int;
+  debugView     : int;
 }`,
   );
 
@@ -59,7 +70,10 @@ implicit.RenderSettings {
 
     st.enum("mode", "mode", RenderMode, "Mode", "Preview is fast direct lighting; Path Trace is full global illumination")
       .uiNames({ PREVIEW: "Preview", PATH_TRACE: "Path Trace" });
-    st.int("targetSamples", "targetSamples", "Samples", "Samples per pixel to accumulate before the image is final")
+    st.int("previewSamples", "previewSamples", "Preview Samples", "Samples per pixel the preview accumulates before it stops")
+      .range(1, 4096)
+      .noUnits();
+    st.int("targetSamples", "targetSamples", "Path Trace Samples", "Samples per pixel the path tracer accumulates before the image is final")
       .range(1, 65536)
       .noUnits();
     st.int("maxBounces", "maxBounces", "Max Bounces", "Maximum number of light bounces in path trace mode")
@@ -87,6 +101,8 @@ implicit.RenderSettings {
     st.float("skyStrength", "skyStrength", "Sky Strength", "Intensity of the sky / ambient light")
       .range(0, 1000)
       .noUnits();
+    st.enum("debugView", "debugView", DebugView, "Debug View", "Show a diagnostic image instead of the shaded one")
+      .uiNames({ NONE: "None", STEPS: "Steps (march cost)", NORMALS: "Normals" });
     st.float("aoStrength", "aoStrength", "AO Strength", "Strength of ambient occlusion in preview mode")
       .range(0, 4)
       .noUnits();

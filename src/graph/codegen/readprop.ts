@@ -13,7 +13,7 @@ function groupOwner(node: Node): nodegraph.GroupNode | undefined {
  * the definition its owning instance is bound to. A nested instance copy is not bound to
  * a definition, so its counterpart is found through its owner's counterpart instead.
  */
-function counterpart(node: Node, depth = 0): Node | undefined {
+export function counterpart(node: Node, depth = 0): Node | undefined {
   const owner = groupOwner(node);
   if (owner === undefined || depth > 64) {
     return undefined;

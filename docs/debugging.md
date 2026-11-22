@@ -91,6 +91,53 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** compare `view.frames.get(id).getBoundingClientRect()` with
   `node.size * zoom`.
 
+### Render loop never goes idle
+
+- **Symptom:** `renderStats().looping` stays true after the image converges, and the GPU
+  never idles.
+- **Cause:** the renderer submitted a command buffer every frame, even when no view had
+  work to do. Hidden views (width or height 0) also counted as unconverged.
+- **Fix:** trace only when some view has work. `RenderView.converged` is true for a 0×0
+  canvas, and hidden views don't request a display pass.
+- **How to spot it next time:** watch `_debug.renderStats().looping` after the samples
+  reach the target.
+
+### Stripes near the horizon, or a striped shell around a twisted or bent shape
+
+- **Symptom:** bands of false hits where rays graze a warped shape or point at the sky.
+- **Cause:** two problems together.
+  - The warp's distance bound shrank steps so much in the far field that rays ran out of
+    steps.
+  - An exhausted march counted as a hit anywhere within 0.02·t of the surface.
+- **Fix:** `sdf_warp_step` and the Reach cylinder bound in `sdf_warp`, and an exhaust
+  margin of 0.002·t.
+- **How to spot it next time:** switch Debug View to Steps. Exhausted rays show red. Check
+  the bound with `node tools/lipschitz_check.mjs`, including a far-field case.
+
+### Tile-sized patches of streaky, wrong colors after a reset
+
+- **Symptom:** after changing the debug view or another setting, a few 64×64 blocks show
+  horizontal streaks of the previous image's colors.
+- **Cause:** the tile picker moved its base as it picked tiles, so the index wrapped and
+  one dispatch could hold the same tile twice with consecutive rounds. Those two
+  workgroups raced on the same pixels: round 0's overwrite against round 1's add.
+- **Fix:** `pickTiles` in `src/render/schedule_model.ts` keeps the base fixed and is unit
+  tested for duplicates.
+- **How to spot it next time:** read a pixel's sample count with
+  `await view.readPixel(x, y)` (view from `_debug.renderer().views`). Every pixel of a
+  converged tile should have exactly `target` samples. 31 or 62 means lost or doubled
+  rounds.
+
+### GPU process crash, then `requestAdapter` returns null
+
+- **Symptom:** the canvas goes blank, and the adapter is gone until the app restarts.
+- **Cause:** a single submit of about 1.4 s. Windows (TDR) or Chromium's GPU watchdog
+  kills the GPU process.
+- **Fix:** the cost model caps the worst case of one submit at 500 ms. `getGpu()` no
+  longer caches a rejected promise, so Retry works.
+- **How to spot it next time:** a `device.lost` with reason "unknown" right after a large
+  dispatch. Keep probe experiments to short submits.
+
 ## Inspecting generated shaders
 
 - `window._debug.compileDocument(_appstate.document)` returns the compiled scene: `wgsl`,
@@ -98,3 +145,15 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - `node tools/validate_wgsl.mjs [file.wgsl …]` compiles WGSL in the running app, including
   a pipeline build. With no arguments it checks the codegen goldens in
   `tests/golden/wgsl/`.
+
+## Inspecting the renderer
+
+- `_debug.renderStats()` reports the loop state, the compile state and per-view progress:
+  stage, scale, samples, frame time and the cost estimate.
+- `_debug.kickRender()` wakes the loop.
+- `_debug.gpuDevice().destroy()` simulates device loss.
+- Debug View in the Render panel has two modes:
+  - **Steps** shows march cost; red means the march ran out of steps.
+  - **Normals** shows surface normals.
+- `await view.readPixel(x, y)` reads a pixel's accumulated value and sample count, plus
+  its tile's epoch.

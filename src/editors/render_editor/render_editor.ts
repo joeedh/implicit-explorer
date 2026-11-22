@@ -1,17 +1,35 @@
-import { simple, UIBase, PanelFlags, type IAreaDef, type PanelManager, type Container } from "../../pathux.js";
-import { getGpu, type GpuInfo } from "../../render/gpu/device.js";
+import { nstructjs, simple, UIBase, PanelFlags, type IAreaDef, type PanelManager, type Container } from "../../pathux.js";
+import { RenderMode } from "../../core/document/render_settings.js";
+import { ViewDollyOp, ViewOrbitOp, ViewPanOp, type CameraHost } from "../../core/ops/view_ops.js";
+import { OrbitCamera } from "../../render/camera.js";
+import { getRenderer } from "../../render/renderer.js";
+import { RenderView } from "../../render/view.js";
+
+/** How often the Stats panel refreshes, in ms. */
+const STATS_MS = 250;
 
 /**
- * The render canvas. Phase 1 only clears the canvas through WebGPU and reports adapter
- * info, which doubles as the probe of NW.js's WebGPU support.
+ * The render canvas: a live preview of the implicit surface. The camera is this editor's
+ * own view state, saved with the screen. Drawing is done by the shared Renderer, which
+ * this editor registers a RenderView with.
  */
-export class RenderEditor extends simple.Editor {
+export class RenderEditor extends simple.Editor implements CameraHost {
   canvas: HTMLCanvasElement;
-  gpuContext: GPUCanvasContext | undefined;
-  gpuInfo: GpuInfo | undefined;
-  gpuError: string | undefined;
+  camera = new OrbitCamera();
+  headerRow: Container | undefined;
+  private view: RenderView;
+  private registered = false;
   private resizeObserver: ResizeObserver | undefined;
-  private infoBox: Container | undefined;
+  private statsBox: Container | undefined;
+  private statusLabel: HTMLElement | undefined;
+  private modeNote: HTMLElement | undefined;
+  private lastStats = 0;
+
+  static STRUCT =
+    nstructjs.inherit(RenderEditor, simple.Editor, "RenderEditor") +
+    `
+  camera : implicit.OrbitCamera;
+}`;
 
   constructor() {
     super();
@@ -19,6 +37,8 @@ export class RenderEditor extends simple.Editor {
     this.canvas.style.width = "100%";
     this.canvas.style.height = "100%";
     this.canvas.style.display = "block";
+    this.canvas.style.touchAction = "none";
+    this.view = new RenderView(this);
   }
 
   static define(): IAreaDef {
@@ -28,6 +48,12 @@ export class RenderEditor extends simple.Editor {
       uiname: "Render",
       description: "Real-time render of the implicit surface",
     };
+  }
+
+  override makeHeader(container: Container, addNoteArea = true) {
+    const row = super.makeHeader(container, addNoteArea);
+    this.headerRow = row;
+    return row;
   }
 
   definePanels(panels: PanelManager) {
@@ -41,11 +67,17 @@ export class RenderEditor extends simple.Editor {
         c.useDataPathUndo = true;
         const rs = "document.renderSettings";
         c.prop(`${rs}.mode`);
+        const note = c.label("Path tracing comes in a later version; Path Trace mode shows the preview for now.");
+        note.style.whiteSpace = "normal";
+        note.style.opacity = "0.7";
+        this.modeNote = note;
+        c.prop(`${rs}.previewSamples`);
         c.prop(`${rs}.targetSamples`);
         c.prop(`${rs}.maxBounces`);
         c.prop(`${rs}.denoise`);
         c.prop(`${rs}.exposure`);
         c.prop(`${rs}.tonemap`);
+        c.prop(`${rs}.debugView`);
       },
     });
     panels.panel({
@@ -66,13 +98,13 @@ export class RenderEditor extends simple.Editor {
       },
     });
     panels.panel({
-      id: "gpu_info",
-      title: "GPU",
+      id: "stats",
+      title: "Stats",
       dock: "right",
       minSize: [200, undefined],
       build: (c) => {
-        this.infoBox = c.col();
-        this.rebuildInfo();
+        this.statsBox = c.col();
+        this.lastStats = 0;
       },
     });
   }
@@ -80,14 +112,97 @@ export class RenderEditor extends simple.Editor {
   init() {
     super.init();
     const center = this.makePanels(this.container);
+    // The dock frame pins height: 100% (stylesheet !important), which overflows by the
+    // header's height in simple.Editor's column; an inline !important wins.
+    const outer = this.panels?.outer;
+    outer?.style.setProperty("height", "auto", "important");
+    outer?.style.setProperty("flex", "1 1 0", "important");
+    outer?.style.setProperty("min-height", "0", "important");
     center.style.flexGrow = "1";
     center.style.minHeight = "0";
     center.shadow.appendChild(this.canvas);
 
+    const header = this.headerRow;
+    if (header !== undefined) {
+      const reset = header.button("Reset view", () => {
+        this.camera = new OrbitCamera();
+        this.cameraChanged();
+      });
+      reset.description = "Put the camera back where a new file starts it";
+      this.statusLabel = header.label("");
+      this.statusLabel.style.marginLeft = "8px";
+    }
+
     this.resizeObserver = new ResizeObserver((entries) => this.onCanvasResize(entries));
     this.resizeObserver.observe(this.canvas, { box: "device-pixel-content-box" });
 
-    void this.initGpu();
+    this.canvas.addEventListener("pointerdown", (e) => this.onPointerDown(e));
+    // keeps Chromium from starting middle-click autoscroll
+    this.canvas.addEventListener("mousedown", (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+      }
+    });
+    this.canvas.addEventListener("wheel", (e) => this.onWheel(e), { passive: false });
+    this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    this.register();
+  }
+
+  private register() {
+    if (!this.registered) {
+      this.registered = true;
+      getRenderer().addView(this.view);
+    }
+  }
+
+  private unregister() {
+    if (this.registered) {
+      this.registered = false;
+      getRenderer().removeView(this.view);
+    }
+  }
+
+  override on_area_active() {
+    super.on_area_active();
+    if (this.canvas.isConnected) {
+      this.register();
+    }
+  }
+
+  override on_area_inactive() {
+    super.on_area_inactive();
+    this.unregister();
+  }
+
+  override remove() {
+    this.unregister();
+    this.resizeObserver?.disconnect();
+    super.remove();
+  }
+
+  viewHeight(): number {
+    return this.canvas.clientHeight;
+  }
+
+  cameraChanged() {
+    getRenderer().kick();
+  }
+
+  private onPointerDown(e: PointerEvent) {
+    const orbit = e.button === 1 || (e.button === 0 && e.altKey);
+    if (!orbit) {
+      return;
+    }
+    e.preventDefault();
+    const op = e.shiftKey ? new ViewPanOp(this, e) : e.ctrlKey ? new ViewDollyOp(this, e) : new ViewOrbitOp(this, e);
+    void this.ctx.toolstack.execTool(this.ctx, op, e);
+  }
+
+  private onWheel(e: WheelEvent) {
+    e.preventDefault();
+    this.camera.dolly(Math.pow(1.1, Math.sign(e.deltaY)));
+    this.cameraChanged();
   }
 
   private onCanvasResize(entries: ResizeObserverEntry[]) {
@@ -98,68 +213,66 @@ export class RenderEditor extends simple.Editor {
       this.canvas.width = Math.max(1, w);
       this.canvas.height = Math.max(1, h);
     }
-    this.drawFrame();
+    getRenderer().kick();
   }
 
-  private async initGpu() {
-    try {
-      const gpu = await getGpu();
-      const ctx = this.canvas.getContext("webgpu");
-      if (!ctx) {
-        throw new Error("canvas.getContext('webgpu') returned null");
+  override update() {
+    super.update();
+    const now = performance.now();
+    if (now - this.lastStats < STATS_MS) {
+      return;
+    }
+    this.lastStats = now;
+    const r = getRenderer();
+    const stats = r.stats();
+
+    if (this.statusLabel !== undefined) {
+      const text =
+        stats.gpu === "failed" || stats.gpu === "lost"
+          ? (stats.gpuError ?? "The GPU isn't available")
+          : stats.compile === "compiling"
+            ? "Compiling…"
+            : stats.compile === "error"
+              ? "Shader error: showing the last version that compiled"
+              : "";
+      if (this.statusLabel.textContent !== text) {
+        this.statusLabel.textContent = text;
       }
-      ctx.configure({ device: gpu.device, format: gpu.format, alphaMode: "opaque" });
-      this.gpuContext = ctx;
-      this.gpuInfo = gpu.info;
-    } catch (error) {
-      this.gpuError = (error as Error).message;
-      console.error(error);
     }
-    this.rebuildInfo();
-    this.drawFrame();
+    if (this.modeNote !== undefined) {
+      const show = window._appstate?.document.renderSettings.mode === RenderMode.PATH_TRACE;
+      this.modeNote.style.display = show ? "" : "none";
+    }
+    this.rebuildStats(stats);
   }
 
-  private rebuildInfo() {
-    const box = this.infoBox;
-    if (!box) {
+  private rebuildStats(stats: ReturnType<ReturnType<typeof getRenderer>["stats"]>) {
+    const box = this.statsBox;
+    if (box === undefined) {
       return;
     }
+    const v = this.view;
+    const lines = [
+      v.stage === "full" ? `Samples: ${v.samples} of ${v.target}` : `Interactive, 1/${v.scale} resolution`,
+      `GPU time per frame: ${v.lastFrameMs.toFixed(2)} ms`,
+      `Cost: ${v.est.msPerMpx !== undefined ? v.est.msPerMpx.toFixed(1) + " ms per megapixel" : "measuring"}`,
+      `Shape size: ${stats.expandedSize} steps`,
+      `Codegen: ${stats.compileMs.toFixed(2)} ms; shader build: ${(stats.buildMs / 1000).toFixed(2)} s`,
+      `Adapter: ${getRenderer().gpuInfo?.adapter ?? "starting"}`,
+    ];
+    const key = lines.join("\n") + stats.gpu;
+    if (box.dataset.key === key) {
+      return;
+    }
+    box.dataset.key = key;
     box.clear();
-    if (this.gpuError) {
-      box.label(`WebGPU error: ${this.gpuError}`);
-      return;
+    for (const l of lines) {
+      box.label(l);
     }
-    if (!this.gpuInfo) {
-      box.label("Initializing WebGPU…");
-      return;
+    if (stats.gpu === "failed") {
+      const b = box.button("Retry", () => getRenderer().retry());
+      b.description = "Try to start the GPU again";
     }
-    box.label(`Adapter: ${this.gpuInfo.adapter}`);
-    box.label(`Arch: ${this.gpuInfo.architecture}`);
-    for (const [k, v] of Object.entries(this.gpuInfo.limits)) {
-      box.label(`${k}: ${v}`);
-    }
-  }
-
-  drawFrame() {
-    const ctx = this.gpuContext;
-    if (!ctx) {
-      return;
-    }
-    void getGpu().then(({ device }) => {
-      const enc = device.createCommandEncoder();
-      const pass = enc.beginRenderPass({
-        colorAttachments: [
-          {
-            view: ctx.getCurrentTexture().createView(),
-            clearValue: { r: 0.07, g: 0.08, b: 0.1, a: 1 },
-            loadOp: "clear",
-            storeOp: "store",
-          },
-        ],
-      });
-      pass.end();
-      device.queue.submit([enc.finish()]);
-    });
   }
 
   copy() {

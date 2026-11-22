@@ -71,6 +71,23 @@ fn sdf_ssub(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
   return sdf_neg(sdf_smin(sdf_neg(a), b, k));
 }
 
+// The safe distance through a warp that stretches space by at most L(r) = 1 + k r at
+// distance r from its axis: the largest x with x * L(r + x) = |dc|, a root of
+// k x^2 + (1 + k r) x - |dc| = 0, in the form that's stable at k = 0. See plan 0003.
+fn sdf_warp_step(dc: f32, k: f32, r: f32) -> f32 {
+  let a = 1.0 + k * r;
+  let ad = abs(dc);
+  return sign(dc) * 2.0 * ad / (a + sqrt(a * a + 4.0 * k * ad));
+}
+
+// A warp's distance, given that its shape lies within reach of the warp's axis (which the
+// warp preserves). Outside that cylinder, the distance to it is a second lower bound, and
+// far from the axis a much larger one than the warp's own.
+fn sdf_warp(dc: f32, k: f32, r: f32, reach: f32) -> f32 {
+  let x = sdf_warp_step(dc, k, r);
+  return select(x, max(x, r - reach), dc > 0.0);
+}
+
 fn sdf_nearer(a: SdfHit, b: SdfHit) -> SdfHit {
   if (abs(a.d) <= abs(b.d)) {
     return a;

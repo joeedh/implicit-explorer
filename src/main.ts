@@ -3,6 +3,8 @@ import "./core/ops/material_ops.js";
 import { applyTheme } from "./theme/theme.js";
 import { makeDarkIconSheet } from "./theme/icons.js";
 import { compileDocument, PARAMS_DECL, writeParams } from "./graph/codegen/index.js";
+import { getRenderer } from "./render/renderer.js";
+import { nodegraph } from "./pathux_core.js";
 
 declare const nw: { Window: { get(): { show(): void } } } | undefined;
 
@@ -16,7 +18,16 @@ export async function start() {
   const state = new AppState();
   window._appstate = state;
   // for driving and inspecting the app over CDP (see docs/debugging.md)
-  (window as unknown as { _debug: unknown })._debug = { compileDocument, writeParams, PARAMS_DECL };
+  (window as unknown as { _debug: unknown })._debug = {
+    compileDocument,
+    writeParams,
+    PARAMS_DECL,
+    renderer: getRenderer,
+    renderStats: () => getRenderer().stats(),
+    kickRender: () => getRenderer().kick(),
+    gpuDevice: () => getRenderer().device(),
+    nodeClass: (typeName: string) => nodegraph.getNodeClass(typeName),
+  };
   state.start({
     iconsheet,
     useNativeToolTips: false,

@@ -850,6 +850,8 @@ sunAngle : float;
 skyColor : vec3;
 skyStrength : float;
 aoStrength : float;
+previewSamples : int;
+debugView : int;
 }
 implicit.ScalarSocket id=1672045733 {
 socketId : string;

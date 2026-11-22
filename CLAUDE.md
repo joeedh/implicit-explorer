@@ -43,7 +43,17 @@ before changing codegen, rendering, the file format or undo.
   the default screen. `src/core/context.ts` holds the context class.
 - `src/editors/` has one directory per editor. Each editor is a path.ux `Area`, registered
   with `simple.Editor.register` and given dock panels through `definePanels`.
-- `src/render/` holds the WebGPU code. `gpu/device.ts` owns the single shared `GPUDevice`.
+- `src/render/` holds the WebGPU code. The design is in
+  `docs/plans/0003-nodes-and-preview.md`.
+  - `gpu/device.ts` owns the single shared `GPUDevice`.
+  - `renderer.ts` runs the frame loop, handles device loss, and owns the views.
+  - `scene.ts` compiles the Document and builds pipelines.
+  - `view.ts` holds one canvas's tiled accumulation and display.
+  - `schedule_model.ts` holds the cost model and tile picking, headless and unit tested.
+  - `kernels/` has the trace kernel and the display shader.
+- `src/graph/nodes/implicit/` holds the implicit node set. Every node must stay
+  1-Lipschitz: check new nodes with `node tools/lipschitz_check.mjs` while the app is
+  running. Its scenes are `tests/golden/lip/*.wgsl`.
 - `src/graph/` is the node-graph layer, headless so tests can import it. It holds:
   - `sockets.ts`: the app socket classes and the coercion table
   - `base.ts`: `AppNode`, with each node's family and `emit()` codegen hook

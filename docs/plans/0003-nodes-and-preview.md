@@ -541,3 +541,59 @@ app. Every submit was under 5 ms.
 - whether async group work can finish more than 500 ms after the last input
 - whether the 1.4 s loss was the Windows TDR or Chromium's GPU watchdog. Either way the
   submit total is what gets capped.
+
+## Phase 4 results (2026-11-22)
+
+### Where the implementation differs from the plan
+
+- **Twist and Bend bounds.** The plan divided by the stretch at the current point. That's
+  too optimistic in the far field, where the stretch grows along the step. Rays aimed at
+  the sky then crawled and ran out of steps, which showed as stripes near the horizon.
+  - `sdf_warp_step` (in the prelude) takes the largest step x with x·(1 + k(r + x)) = |d|,
+    which accounts for the stretch growing over the step.
+  - `sdf_warp` adds a second bound, r − reach, outside a cylinder around the axis. The
+    cylinder's radius comes from a new **Reach** prop (default 3), because a warp can't
+    move a point farther from its axis.
+  - `tools/lipschitz_check.mjs` passes for twist_far and bend_far, which sample at 60
+    units.
+- **Repeat.** Spacing and count are props, not sockets: the neighbor check needs to know
+  which axes repeat when the shader compiles.
+- **Torus.** There's no minor ≤ major clamp; a self-intersecting torus is still a valid
+  distance bound.
+- **Tile epochs instead of clears.**
+  - A tile's first round overwrites its pixels.
+  - The display shows a tile only when its epoch matches the current seed.
+  - So a reset costs nothing on the GPU.
+- **Iteration stats.** The kernel sums iterations into a workgroup atomic and adds it to
+  the stats buffer once per workgroup, not once per thread.
+- **Exhausted marches.** A march that runs out of steps counts as a hit only within
+  0.002·t of the surface (the plan said 0.02·t). The wider margin turned near misses
+  around the warped shapes into a striped shell.
+
+### Bugs found during the smoke tests
+
+- **The render loop never went idle.** It submitted an empty command buffer every frame.
+- **Corrupted tiles after a reset.** The tile picker could pick the same tile twice in
+  one dispatch (see docs/debugging.md).
+- **The render canvas overflowed its area** by the header's height.
+
+### Verified in the app
+
+- Orbit drags drop to the low-resolution stage, push nothing onto the undo stack, and
+  converge again afterward.
+- A value edit resets accumulation without a recompile.
+- A node add recompiles.
+- An Expression with a bad script shows a red badge whose tooltip carries the parse error.
+- After `device.destroy()`, the GPU comes back, recompiles and converges.
+- The shader build doesn't block the UI: the longest frame during a 60-node build was
+  111 ms.
+
+### Not done
+
+- **Path tracing and the denoiser.** Path Trace mode shows the preview, with a note in
+  the Render panel.
+- **The plan's unverified items** are still unverified: divergence cost on discrete GPUs,
+  and the cost spread between tiles.
+- **Graph editor sync is slow.** The first sync after building a 60-node graph took
+  5.3 s. path.ux's slider calls `getBoundingClientRect` from `_redraw` (through
+  `overArrow`), which forces a layout per slider. This needs a fix in path.ux.

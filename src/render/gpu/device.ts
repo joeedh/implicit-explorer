@@ -27,7 +27,8 @@ async function initGpu(): Promise<Gpu> {
 
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
   if (!adapter) {
-    throw new Error("WebGPU: no adapter");
+    // also what a crashed GPU process gives until the app restarts
+    throw new Error("WebGPU found no GPU adapter. If the GPU process crashed, restart the app");
   }
 
   const requiredLimits: Record<string, number> = {};
@@ -62,8 +63,14 @@ async function initGpu(): Promise<Gpu> {
   return { device, format: navigator.gpu.getPreferredCanvasFormat(), info };
 }
 
-/** Get the shared GPU, creating it on first use (and again after a device loss). */
+/**
+ * Get the shared GPU, creating it on first use, and again after a device loss or a failed
+ * initialization. A failure isn't cached, so a retry really retries.
+ */
 export function getGpu(): Promise<Gpu> {
-  gpuPromise ??= initGpu();
+  gpuPromise ??= initGpu().catch((e: unknown) => {
+    gpuPromise = undefined;
+    throw e;
+  });
   return gpuPromise;
 }

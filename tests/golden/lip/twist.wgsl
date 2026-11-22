@@ -1,4 +1,4 @@
-// lip: {"box":2,"limit":1,"params":[45,0,0,0,0.8,1.5,0.3,0,0,0,0,0,0.8,0.8,0.8,0,0.5,0,0,0,0,0,0,0,0,0,0,0]}
+// lip: {"box":2,"limit":1,"params":[45,0,0,0,0.8,1.5,0.3,0,0,0,0,0,3,0,0,0,0.8,0.8,0.8,0,0.5,0,0,0,0,0,0,0,0,0,0,0]}
 struct SdfHit {
   d: f32,
   mat: u32,
@@ -72,6 +72,23 @@ fn sdf_ssub(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
   return sdf_neg(sdf_smin(sdf_neg(a), b, k));
 }
 
+// The safe distance through a warp that stretches space by at most L(r) = 1 + k r at
+// distance r from its axis: the largest x with x * L(r + x) = |dc|, a root of
+// k x^2 + (1 + k r) x - |dc| = 0, in the form that's stable at k = 0. See plan 0003.
+fn sdf_warp_step(dc: f32, k: f32, r: f32) -> f32 {
+  let a = 1.0 + k * r;
+  let ad = abs(dc);
+  return sign(dc) * 2.0 * ad / (a + sqrt(a * a + 4.0 * k * ad));
+}
+
+// A warp's distance, given that its shape lies within reach of the warp's axis (which the
+// warp preserves). Outside that cylinder, the distance to it is a second lower bound, and
+// far from the axis a much larger one than the warp's own.
+fn sdf_warp(dc: f32, k: f32, r: f32, reach: f32) -> f32 {
+  let x = sdf_warp_step(dc, k, r);
+  return select(x, max(x, r - reach), dc > 0.0);
+}
+
 fn sdf_nearer(a: SdfHit, b: SdfHit) -> SdfHit {
   if (abs(a.d) <= abs(b.d)) {
     return a;
@@ -122,14 +139,13 @@ fn sdf_root(p: vec3f) -> SdfHit {
   let t2 = sin(t0 * p.y);
   let t3 = vec3f(t1 * p.x - t2 * p.z, p.y, t2 * p.x + t1 * p.z);
   let h9 = s_4(t3);
-  let t10 = abs(t0) * (length(p.xz) + abs(h9.d)) * 0.5;
-  let t11 = SdfHit(h9.d / (t10 + sqrt(1.0 + t10 * t10)), h9.mat, h9.plocal);
-  return t11;
+  let t10 = SdfHit(sdf_warp(h9.d, abs(t0), length(p.xz), max(params[3].x, 0.0)), h9.mat, h9.plocal);
+  return t10;
 }
 
 fn material_1(si: ShadeInput) -> Surface {
-  let t12 = Surface(clamp(params[3].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[4].x, 0.0, 1.0), clamp(params[5].x, 0.0, 1.0), max(params[6].xyz, vec3f(0.0)));
-  return t12;
+  let t11 = Surface(clamp(params[4].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[5].x, 0.0, 1.0), clamp(params[6].x, 0.0, 1.0), max(params[7].xyz, vec3f(0.0)));
+  return t11;
 }
 
 fn eval_material(id: u32, si: ShadeInput) -> Surface {

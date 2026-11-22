@@ -94,6 +94,10 @@ export async function launch(opts = {}) {
     APP_DIR,
     `--user-data-dir=${profileDir}`,
     '--remote-debugging-port=0',
+    // keep rAF running when the window is covered or unfocused, so the render loop and
+    // CDP tests don't stall (Chromium otherwise reports the page hidden)
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
   ]
   // Opt-in only: forcing 1x ignores Windows display scaling, which shrinks the window,
   // the UI and the titlebar on high-DPI screens. Useful for pixel-stable screenshots.

@@ -71,6 +71,23 @@ fn sdf_ssub(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
   return sdf_neg(sdf_smin(sdf_neg(a), b, k));
 }
 
+// The safe distance through a warp that stretches space by at most L(r) = 1 + k r at
+// distance r from its axis: the largest x with x * L(r + x) = |dc|, a root of
+// k x^2 + (1 + k r) x - |dc| = 0, in the form that's stable at k = 0. See plan 0003.
+fn sdf_warp_step(dc: f32, k: f32, r: f32) -> f32 {
+  let a = 1.0 + k * r;
+  let ad = abs(dc);
+  return sign(dc) * 2.0 * ad / (a + sqrt(a * a + 4.0 * k * ad));
+}
+
+// A warp's distance, given that its shape lies within reach of the warp's axis (which the
+// warp preserves). Outside that cylinder, the distance to it is a second lower bound, and
+// far from the axis a much larger one than the warp's own.
+fn sdf_warp(dc: f32, k: f32, r: f32, reach: f32) -> f32 {
+  let x = sdf_warp_step(dc, k, r);
+  return select(x, max(x, r - reach), dc > 0.0);
+}
+
 fn sdf_nearer(a: SdfHit, b: SdfHit) -> SdfHit {
   if (abs(a.d) <= abs(b.d)) {
     return a;
@@ -127,12 +144,12 @@ fn s_26(p: vec3f) -> SdfHit {
   return t30;
 }
 
-fn s_39(p: vec3f) -> SdfHit {
-  let t40 = max(params[13].xyz, vec3f(0.0));
-  let t41 = clamp(params[14].x, 0.0, min(t40.x, min(t40.y, t40.z)));
-  let t42 = abs(p) - t40 + vec3f(t41);
-  let t43 = SdfHit(length(max(t42, vec3f(0.0))) + min(max(t42.x, max(t42.y, t42.z)), 0.0) - t41, 0u, p);
-  return t43;
+fn s_38(p: vec3f) -> SdfHit {
+  let t39 = max(params[14].xyz, vec3f(0.0));
+  let t40 = clamp(params[15].x, 0.0, min(t39.x, min(t39.y, t39.z)));
+  let t41 = abs(p) - t39 + vec3f(t40);
+  let t42 = SdfHit(length(max(t41, vec3f(0.0))) + min(max(t41.x, max(t41.y, t41.z)), 0.0) - t40, 0u, p);
+  return t42;
 }
 
 fn sdf_root(p: vec3f) -> SdfHit {
@@ -157,23 +174,21 @@ fn sdf_root(p: vec3f) -> SdfHit {
   let t24 = sin(t22 * p.y);
   let t25 = vec3f(t23 * p.x - t24 * p.z, p.y, t24 * p.x + t23 * p.z);
   let h31 = s_26(t25);
-  let t32 = abs(t22) * (length(p.xz) + abs(h31.d)) * 0.5;
-  let t33 = SdfHit(h31.d / (t32 + sqrt(1.0 + t32 * t32)), h31.mat, h31.plocal);
-  let t34 = sdf_min(t21, t33);
-  let t35 = radians(params[12].x);
-  let t36 = cos(t35 * p.x);
-  let t37 = sin(t35 * p.x);
-  let t38 = vec3f(t36 * p.x - t37 * p.y, t37 * p.x + t36 * p.y, p.z);
-  let h44 = s_39(t38);
-  let t45 = 1.0 + abs(t35) * (length(p.xy) + abs(h44.d));
-  let t46 = SdfHit(h44.d / t45, h44.mat, h44.plocal);
-  let t47 = sdf_min(t34, t46);
-  return t47;
+  let t32 = SdfHit(sdf_warp(h31.d, abs(t22), length(p.xz), max(params[12].x, 0.0)), h31.mat, h31.plocal);
+  let t33 = sdf_min(t21, t32);
+  let t34 = radians(params[13].x);
+  let t35 = cos(t34 * p.x);
+  let t36 = sin(t34 * p.x);
+  let t37 = vec3f(t35 * p.x - t36 * p.y, t36 * p.x + t35 * p.y, p.z);
+  let h43 = s_38(t37);
+  let t44 = SdfHit(sdf_warp(h43.d, abs(t34), length(p.xy), max(params[16].x, 0.0)), h43.mat, h43.plocal);
+  let t45 = sdf_min(t33, t44);
+  return t45;
 }
 
 fn material_1(si: ShadeInput) -> Surface {
-  let t48 = Surface(clamp(params[15].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[16].x, 0.0, 1.0), clamp(params[17].x, 0.0, 1.0), max(params[18].xyz, vec3f(0.0)));
-  return t48;
+  let t46 = Surface(clamp(params[17].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[18].x, 0.0, 1.0), clamp(params[19].x, 0.0, 1.0), max(params[20].xyz, vec3f(0.0)));
+  return t46;
 }
 
 fn eval_material(id: u32, si: ShadeInput) -> Surface {

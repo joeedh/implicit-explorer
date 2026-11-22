@@ -1,0 +1,43 @@
+import { PARAMS_DECL } from "../../graph/codegen/prelude.js";
+
+/**
+ * Bindings shared by every trace pipeline. Group 0 is the compile's params buffer; group 1
+ * belongs to a view. The layout objects in resources.ts must match these declarations.
+ */
+export const FRAME_DECL = `struct Frame {
+  // xyz: camera position; w: angle one pixel covers, in radians
+  eye: vec4f,
+  // right and up are scaled so that rd = forward + u * right - v * up for u, v in [-1, 1]
+  right: vec4f,
+  up: vec4f,
+  forward: vec4f,
+  // xyz: direction toward the sun; w: soft-shadow sharpness, 1 / tan(sun angle)
+  sun_dir: vec4f,
+  // rgb: sun color times strength; w: cos(sun angle), for the disk
+  sun_color: vec4f,
+  // rgb: sky color times strength; w: AO strength
+  sky: vec4f,
+  // x: first vec4f of the region in accum; y, z: region size; w: debug view
+  region: vec4u,
+  // x: reset seed
+  misc: vec4u,
+}
+
+@group(1) @binding(0) var<uniform> frame: Frame;
+@group(1) @binding(1) var<storage, read_write> accum: array<vec4f>;
+// per tile: xy origin in region pixels; z: the tile's round (its sample index); w: its epoch slot
+@group(1) @binding(2) var<storage, read> tiles: array<vec4u>;
+// [0]: sdf evaluations this dispatch made
+@group(1) @binding(3) var<storage, read_write> stats: array<atomic<u32>>;
+// per tile: the reset seed it was last rendered under, so the display can tell stale tiles
+@group(1) @binding(4) var<storage, read_write> tile_epoch: array<u32>;`;
+
+/** Everything a trace module declares before the scene code. */
+export const TRACE_HEADER = `${PARAMS_DECL}\n${FRAME_DECL}\n`;
+
+/** Lines TRACE_HEADER adds; GPU message line numbers are offset by this many. */
+export const TRACE_HEADER_LINES = TRACE_HEADER.split("\n").length - 1;
+
+/** Size of Frame in bytes: nine vec4s. */
+export const FRAME_BYTES = 9 * 16;
+

@@ -1,4 +1,4 @@
-import { BoolProperty, Vec3Property, nodegraph } from "../../../pathux_core.js";
+import { BoolProperty, FloatProperty, Vec3Property, nodegraph } from "../../../pathux_core.js";
 import type { EmitContext, EmitOutputs } from "../../codegen/context.js";
 import { ScalarSocket, SdfSocket, VectorSocket } from "../../sockets.js";
 import { ImplicitNode } from "./base.js";
@@ -12,6 +12,17 @@ import { ImplicitNode } from "./base.js";
  */
 
 const DEG = Math.PI / 180;
+
+function reachProp(axis: string) {
+  return new FloatProperty(3)
+    .setUIName("Reach")
+    .setDescription(
+      `How far the shape extends from the ${axis} axis. Smaller renders faster away from the shape; ` +
+        "too small cuts parts of the shape off"
+    )
+    .setRange(0, 1e6)
+    .noUnits();
+}
 
 /** Rows of R = Rz * Ry * Rx for Euler angles in degrees, laid out as three vec4f. */
 export function rotationRows(euler: readonly number[]): number[] {
@@ -151,6 +162,7 @@ export class ImpTwist extends ImplicitNode {
         angle: new ScalarSocket("in", { uiName: "Degrees per unit", description: "How far the shape turns for each unit along Y" }, 45),
       },
       outputs: { shape: new SdfSocket("out", { uiName: "Shape", description: "The twisted shape" }) },
+      props: { reach: reachProp("Y") },
     };
   }
   override emit(ctx: EmitContext): EmitOutputs {
@@ -159,9 +171,9 @@ export class ImpTwist extends ImplicitNode {
     const c = ctx.temp(`cos(${k} * ${p}.y)`);
     const s = ctx.temp(`sin(${k} * ${p}.y)`);
     const h = ctx.sdfAt("shape", ctx.temp(`vec3f(${c} * ${p}.x - ${s} * ${p}.z, ${p}.y, ${s} * ${p}.x + ${c} * ${p}.z)`));
-    // The largest singular value of the twist's Jacobian, over the step ball.
-    const u = ctx.temp(`abs(${k}) * (length(${p}.xz) + abs(${h}.d)) * 0.5`);
-    return { shape: ctx.temp(`SdfHit(${h}.d / (${u} + sqrt(1.0 + ${u} * ${u})), ${h}.mat, ${h}.plocal)`) };
+    // The Jacobian's norm, u + sqrt(1 + u^2) with u = |k| r / 2, is at most 1 + |k| r.
+    const d = `sdf_warp(${h}.d, abs(${k}), length(${p}.xz), max(${ctx.param("reach")}, 0.0))`;
+    return { shape: ctx.temp(`SdfHit(${d}, ${h}.mat, ${h}.plocal)`) };
   }
 }
 nodegraph.registerNodeType(ImpTwist);
@@ -177,6 +189,7 @@ export class ImpBend extends ImplicitNode {
         angle: new ScalarSocket("in", { uiName: "Degrees per unit", description: "How far the shape curls for each unit along X" }, 20),
       },
       outputs: { shape: new SdfSocket("out", { uiName: "Shape", description: "The bent shape" }) },
+      props: { reach: reachProp("Z") },
     };
   }
   override emit(ctx: EmitContext): EmitOutputs {
@@ -186,8 +199,8 @@ export class ImpBend extends ImplicitNode {
     const s = ctx.temp(`sin(${k} * ${p}.x)`);
     const h = ctx.sdfAt("shape", ctx.temp(`vec3f(${c} * ${p}.x - ${s} * ${p}.y, ${s} * ${p}.x + ${c} * ${p}.y, ${p}.z)`));
     // The Jacobian is R * [[1 - k y, 0], [k x, 1]], so its norm is at most 1 + |k| r.
-    const l = ctx.temp(`1.0 + abs(${k}) * (length(${p}.xy) + abs(${h}.d))`);
-    return { shape: ctx.temp(`SdfHit(${h}.d / ${l}, ${h}.mat, ${h}.plocal)`) };
+    const d = `sdf_warp(${h}.d, abs(${k}), length(${p}.xy), max(${ctx.param("reach")}, 0.0))`;
+    return { shape: ctx.temp(`SdfHit(${d}, ${h}.mat, ${h}.plocal)`) };
   }
 }
 nodegraph.registerNodeType(ImpBend);

@@ -24,6 +24,8 @@ import "../../graph/nodes/index.js";
 import "../../core/ops/expr_ops.js";
 import { FamilyDelegate } from "./family_delegate.js";
 import { buildNodeProperties } from "./node_properties.js";
+import { messagesForLevel, syncBadges, type LevelMessages } from "./node_badges.js";
+import { getRenderer } from "../../render/renderer.js";
 import { UI_FACE, themeVars } from "../../theme/theme.js";
 
 export interface GraphBinding {
@@ -54,6 +56,9 @@ export abstract class GraphEditor extends NodeEditor {
   private designerKey = "";
   /** Set when the view should frame the graph once it has a size (a new graph, not a loaded view). */
   private needsFrame = false;
+  private messagesKey = "";
+  private level: LevelMessages = { byNode: new Map(), general: [] };
+  private generalLabel: HTMLElement | undefined;
 
   /** simple.AppState asks every area class for its datapaths; the graph is reached through the document. */
   static defineAPI(_api: unknown, strct: unknown) {
@@ -81,6 +86,9 @@ export abstract class GraphEditor extends NodeEditor {
 
     const frame = this.headerRow.button("Frame all", () => this.frameAll());
     frame.description = "Pan and zoom to show every node (Home)";
+    this.generalLabel = this.headerRow.label("");
+    this.generalLabel.style.marginLeft = "8px";
+    this.generalLabel.style.color = "rgb(232, 176, 64)";
 
     this.keymap = new KeyMap([
       ...this.view.hotkeys(),
@@ -120,6 +128,7 @@ export abstract class GraphEditor extends NodeEditor {
   override update() {
     super.update();
     this.syncBinding();
+    this.syncMessages();
     this.syncProperties();
     this.syncDesigner();
     if (this.needsFrame && this.view.panzoom?.getBoundingClientRect().width > 0) {
@@ -295,6 +304,33 @@ export abstract class GraphEditor extends NodeEditor {
     this.view.panzoom.setTransform(Math.max(scale, 0.2), pan);
   }
 
+  /**
+   * Puts the compiler's messages on the frames of the current level. They're re-sorted
+   * after each compile or level change; the badges are re-checked on every update, because
+   * path.ux can rebuild a frame.
+   */
+  private syncMessages() {
+    const view = this.view;
+    const graph = view?.currentGraph;
+    const root = view?.rootGraph;
+    if (graph === undefined || root === undefined) {
+      return;
+    }
+    const scene = getRenderer().scene;
+    const key = `${scene.compileSerial}|${view.currentGraphPath}`;
+    if (key !== this.messagesKey) {
+      this.messagesKey = key;
+      this.level = messagesForLevel(scene.messages(), graph, root);
+      const general = this.level.general;
+      if (this.generalLabel !== undefined) {
+        this.generalLabel.textContent = general.length > 0 ? general[0].message + (general.length > 1 ? ` (and ${general.length - 1} more)` : "") : "";
+        this.generalLabel.title = general.map((m) => m.message).join("\n");
+        this.generalLabel.style.color = general.some((m) => !m.warning) ? "rgb(232, 92, 74)" : "rgb(232, 176, 64)";
+      }
+    }
+    syncBadges(view.frames as unknown as ReadonlyMap<nodegraph.GraphId, HTMLElement & { shadow: ShadowRoot }>, this.level);
+  }
+
   /** Rebuilds the properties panel when the selected node (or what it shows) changes. */
   private syncProperties() {
     const panel = this.propsPanel;
@@ -305,7 +341,8 @@ export abstract class GraphEditor extends NodeEditor {
     const ids = [...this.view.selection];
     const node = ids.length === 1 ? graph?.nodeIdMap.get(ids[0]) : undefined;
     const sig = node !== undefined ? `${(node as { inputSpec?: unknown }).inputSpec !== undefined ? JSON.stringify((node as unknown as { inputSpec: unknown; outputType: unknown }).inputSpec) + (node as unknown as { outputType: string }).outputType : ""}` : "";
-    const key = `${this.view.currentGraphPath}|${ids.join(",")}|${sig}|${graph === undefined}`;
+    const messages = node !== undefined ? (this.level.byNode.get(node.id) ?? []) : [];
+    const key = `${this.view.currentGraphPath}|${ids.join(",")}|${sig}|${graph === undefined}|${messages.map((m) => m.message).join("|")}`;
     if (key === this.propsKey) {
       return;
     }
@@ -316,6 +353,7 @@ export abstract class GraphEditor extends NodeEditor {
       graphPath: this.view.currentGraphPath,
       node,
       selectedCount: ids.length,
+      messages,
       editable: graph?.structuralEditsRefused() === undefined,
     });
   }

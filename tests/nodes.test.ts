@@ -135,7 +135,10 @@ const LIP_CASES: Record<string, { box: number; limit: number; build: (g: nodegra
       return t;
     },
   },
+  // far from the axis a warp stretches space the most; this is where rays have to escape to the sky
+  twist_far: { box: 60, limit: 1, build: (g) => wrap(g, C(ImpTwist), shape(g, C(ImpBox), { size: [0.8, 1.5, 0.3] })) },
   bend: { box: 3, limit: 1, build: (g) => wrap(g, C(ImpBend), shape(g, C(ImpBox), { size: [2, 0.3, 0.3] })) },
+  bend_far: { box: 60, limit: 1, build: (g) => wrap(g, C(ImpBend), shape(g, C(ImpBox), { size: [2, 0.3, 0.3] })) },
   bend_strong: {
     box: 3,
     limit: 1,
