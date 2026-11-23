@@ -181,7 +181,8 @@ but without the temporal part:
   - The cap is shared among the views in a submit.
 - **The low stage** of a path traced view renders with the scene's preview kernel, so moving the
   view isn't noisy. Right after a new path kernel goes live, the preview one is built too if it's
-  missing. Until it's there, the low stage path traces.
+  missing. Until it's there and measured (plan 0006, The moving preview), the low stage path
+  traces.
 - **The display pass** gets the denoised buffer and a flag.
 
 ## Settings and UI
@@ -345,7 +346,12 @@ In the app (953 × 1473, Intel iGPU):
 
 - **Moving shows the preview's lighting,** which has no bounced light. An indoor scene visibly
   changes when the view stops.
-- **Scenes in Path Trace mode build two kernels,** one after the other.
+- **Scenes in Path Trace mode build two kernels.** Usually one follows the other, but switching
+  modes or editing during a build can run both at once.
+- **The low region costs 16 bytes per canvas pixel in Path Trace mode,** where it was 4: 133 MB
+  instead of 33 at 4K.
+- **Fast GPUs show the preview too.** A scene cheap enough to path trace at full resolution while
+  moving used to; now it shows preview lighting until it stops.
 - Discrete GPUs, 4K denoising and scenes near `SIZE_LIMIT` are still untested.
 
 ## Pressure test (2026-11-23)

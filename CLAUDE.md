@@ -49,12 +49,15 @@ before changing codegen, rendering, the file format or undo.
   - `renderer.ts` runs the frame loop, handles device loss, and owns the views.
   - `scene.ts` compiles the Document and builds pipelines.
   - `view.ts` holds one canvas's tiled accumulation and display.
+  - `warmup.ts` measures the preview kernel before a path traced view moves with it.
   - `schedule_model.ts` holds the cost model and tile picking, headless and unit tested.
   - `kernels/` has the two trace kernels (`preview.ts`, `path.ts`), what they share
     (`common.ts`, `bsdf.ts`), and the display and denoiser shaders.
   - `pipeline_cache.ts` tracks which kernels are built, building or failed for a scene.
   - `denoise.ts` runs the denoiser. The path tracer's design is in
     `docs/plans/0005-path-tracer-and-denoiser.md`.
+- After changing `view.ts`, `warmup.ts` or the scheduling, `tests/render_sim.test.ts` is the test
+  that matters: it runs the renderer on a fake GPU (`tests/sim/fake_gpu.ts`).
 - After changing a kernel, run `node tools/path_check.mjs` and
   `node tools/validate_wgsl.mjs --kernel` while the app is running.
 - `src/graph/nodes/implicit/` holds the implicit node set. Every node must stay

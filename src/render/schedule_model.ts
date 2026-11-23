@@ -29,6 +29,12 @@ export const WORST_CASE_MS = 500;
 export const GROWTH = 1.5;
 export const EARLY_GROWTH = 4;
 const EARLY_PIXELS = 4096;
+/** A dispatch that can't take longer than this may grow faster: far below any driver timeout. */
+const SAFE_MS = 50;
+/** A reading the timestamps' 0.1 ms steps rounded down to nothing counts as this. */
+const ZERO_MS = 0.05;
+/** What a kernel's next dispatch may grow from when the view has changed since it last ran. */
+const STALE_PIXELS = 32768;
 /** Measurements of a new pipeline before its tile size is trusted. */
 export const SETTLED_MEASUREMENTS = 5;
 
@@ -58,6 +64,7 @@ export function recordMeasurement(est: CostEstimate, ms: number, pixels: number,
   if (!(ms >= 0) || pixels <= 0) {
     return;
   }
+  ms = ms > 0 ? ms : ZERO_MS;
   const alpha = pixels >= 3 * est.typicalPixels ? 1 : EMA * Math.min(1, pixels / est.typicalPixels);
   const fold = (old: number | undefined, x: number) => (old === undefined ? x : old + alpha * (x - old));
   est.msPerMpx = fold(est.msPerMpx, ms / (pixels / 1e6));
@@ -89,9 +96,27 @@ export function pickTileSize(est: CostEstimate, maxIters: number, worstMs: numbe
   return TILE_SIZES.find((t) => (worstTileMs(est, t, maxIters) ?? Infinity) <= worstMs) ?? MIN_TILE;
 }
 
+/** Forgets how large a kernel's dispatches were, when its cost may be for another view. */
+export function distrustSize(est: CostEstimate) {
+  est.lastPixels = Math.min(est.lastPixels, STALE_PIXELS);
+  est.typicalPixels = Math.min(est.typicalPixels, STALE_PIXELS);
+}
+
+/**
+ * How many tiles a dispatch may have after the last measured ones. The last alone won't do,
+ * since an image's final dispatch is a small leftover.
+ */
+export function growthTiles(est: CostEstimate, limits: DispatchLimits): number {
+  const pixels = limits.tile * limits.tile;
+  const from = Math.max(est.lastPixels, est.typicalPixels);
+  const n = Math.ceil((from * (from < EARLY_PIXELS ? EARLY_GROWTH : GROWTH)) / pixels);
+  const worst = worstTileMs(est, limits.tile, limits.maxIters);
+  return worst !== undefined && worst > 0 && from >= EARLY_PIXELS ? Math.max(n, Math.floor(SAFE_MS / worst)) : n;
+}
+
 /**
  * How many tiles fit a budget. Unmeasured, it's one. Otherwise it's the most the average
- * cost allows, capped by growth over the last measured dispatch and by the worst case.
+ * cost allows, capped by growthTiles and by the worst case.
  */
 export function tilesForBudget(est: CostEstimate, budgetMs: number, available: number, limits: DispatchLimits): number {
   if (available <= 0) {
@@ -101,9 +126,8 @@ export function tilesForBudget(est: CostEstimate, budgetMs: number, available: n
     return 1;
   }
   const pixels = limits.tile * limits.tile;
-  const growth = est.lastPixels < EARLY_PIXELS ? EARLY_GROWTH : GROWTH;
   let n = Math.floor(budgetMs / Math.max((est.msPerMpx * pixels) / 1e6, 1e-6));
-  n = Math.min(n, Math.ceil((est.lastPixels * growth) / pixels));
+  n = Math.min(n, growthTiles(est, limits));
   const worst = worstTileMs(est, limits.tile, limits.maxIters);
   if (worst !== undefined) {
     n = Math.min(n, Math.floor(limits.worstMs / Math.max(worst, 1e-9)));
@@ -141,6 +165,17 @@ export function pickScale(est: CostEstimate, w: number, h: number, budgetMs: num
     }
   }
   return SCALES[SCALES.length - 1];
+}
+
+/** Tiles of a region at a scale. */
+function tilesAt(w: number, h: number, scale: number, tile: number): number {
+  return Math.ceil(Math.ceil(w / scale) / tile) * Math.ceil(Math.ceil(h / scale) / tile);
+}
+
+/** The smallest scale from `scale` on whose whole region one dispatch may already cover, if any. */
+export function coveredScale(est: CostEstimate, w: number, h: number, scale: number, limits: DispatchLimits): number | undefined {
+  const n = growthTiles(est, limits);
+  return SCALES.find((s) => s >= scale && tilesAt(w, h, s, limits.tile) <= n);
 }
 
 /** The frame's GPU budget: 12 ms, less on fast displays. */

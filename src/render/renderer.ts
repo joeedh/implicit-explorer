@@ -166,7 +166,12 @@ export class Renderer {
       for (const v of this.views) {
         this.attachView(v);
       }
-      this.idleFloorMs = await this.measureIdleFloor(gpu.device);
+      const floor = await this.measureIdleFloor(gpu.device);
+      if (this.gpu !== gpu) {
+        // lost again meanwhile; onLost has asked for another start
+        return;
+      }
+      this.idleFloorMs = floor;
       this.gpuState = "ready";
       this.gpuError = undefined;
     } catch (e) {
@@ -263,7 +268,7 @@ export class Renderer {
           return Math.max(0.01, performance.now() - t0 - this.idleFloorMs);
         });
         for (const v of this.views) {
-          v.afterSubmit(done);
+          void v.afterSubmit(done);
         }
       }
     }
@@ -274,7 +279,7 @@ export class Renderer {
       this.inFlight > 0 ||
       this.scene.building ||
       this.gpuState === "starting" ||
-      [...this.views].some((v) => v.attached && ((this.scene.live !== undefined && !v.converged) || v.needsDisplay || v.denoising));
+      [...this.views].some((v) => v.attached && ((this.scene.live !== undefined && !v.converged) || v.needsDisplay || v.denoising || v.warming));
     if (busy) {
       requestAnimationFrame((t) => this.frame(t));
     } else {

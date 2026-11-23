@@ -3,7 +3,10 @@ import { OrbitCamera } from "../src/render/camera.js";
 import {
   MAX_PREVIEW_ITERATIONS,
   MIN_TILE,
+  coveredScale,
+  distrustSize,
   frameBudget,
+  growthTiles,
   maxIterations,
   newEstimate,
   pickScale,
@@ -16,7 +19,7 @@ import {
 
 const limits = { tile: 64, maxIters: MAX_PREVIEW_ITERATIONS, worstMs: 500 };
 const TILE_PIXELS = 64 * 64;
-const estimate = (o: { msPerMpx?: number; msPerIter?: number; lastPixels?: number }) => ({ ...newEstimate(), ...o });
+const estimate = (o: { msPerMpx?: number; msPerIter?: number; lastPixels?: number; typicalPixels?: number }) => ({ ...newEstimate(), ...o });
 
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -59,19 +62,45 @@ describe("schedule model", () => {
   it("starts with one tile and grows by at most 1.5x per measurement", () => {
     const est = newEstimate();
     expect(tilesForBudget(est, 12, 1000, limits)).toBe(1);
-    recordMeasurement(est, 0.01, TILE_PIXELS, 1000);
+    recordMeasurement(est, 0.01, TILE_PIXELS, 100);
     expect(tilesForBudget(est, 12, 1000, limits)).toBe(2);
-    recordMeasurement(est, 0.02, TILE_PIXELS * 2, 2000);
+    recordMeasurement(est, 0.02, TILE_PIXELS * 2, 200);
     expect(tilesForBudget(est, 12, 1000, limits)).toBe(3);
+  });
+
+  it("grows at once to what can't take long, but not from a tiny sample", () => {
+    const cheap = estimate({ msPerMpx: 5, msPerIter: 5e-8, lastPixels: 8192 });
+    // 4096 pixels of 361 iterations take 0.074 ms at worst, so 50 ms are 676 tiles
+    expect(growthTiles(cheap, limits)).toBe(676);
+    expect(growthTiles({ ...cheap, lastPixels: 256 }, limits)).toBe(1);
+    expect(growthTiles({ ...cheap, msPerIter: 5e-4 }, limits)).toBe(3);
+    expect(growthTiles({ ...cheap, msPerIter: 5e-4, lastPixels: 441, typicalPixels: 409600 }, limits)).toBe(150);
+  });
+
+  it("doesn't take a reading of zero for free", () => {
+    const est = newEstimate();
+    recordMeasurement(est, 0, 256, 1000);
+    expect(est.msPerMpx).toBeGreaterThan(0);
+    expect(est.msPerIter).toBeGreaterThan(0);
+  });
+
+  it("finds a scale that one dispatch may cover", () => {
+    const est = estimate({ msPerMpx: 5, msPerIter: 5e-4, lastPixels: 20 * TILE_PIXELS });
+    // 30 tiles: 960x720 has 180, then 48, then 20
+    expect(coveredScale(est, 960, 720, 1, limits)).toBe(3);
+    expect(coveredScale(est, 960, 720, 4, limits)).toBe(4);
+    expect(coveredScale({ ...est, lastPixels: 2 }, 960, 720, 1, limits)).toBeUndefined();
+    distrustSize(est);
+    expect(est.lastPixels).toBe(32768);
   });
 
   it("grows faster while the dispatches are tiny, whatever the tile size", () => {
     const est = newEstimate();
     const small = { ...limits, tile: MIN_TILE };
     expect(tilesForBudget(est, 12, 1000, small)).toBe(1);
-    recordMeasurement(est, 0.01, MIN_TILE * MIN_TILE, 100);
+    recordMeasurement(est, 0.01, MIN_TILE * MIN_TILE, 10);
     expect(tilesForBudget(est, 12, 1000, small)).toBe(4);
-    recordMeasurement(est, 0.01, TILE_PIXELS, 1000);
+    recordMeasurement(est, 0.01, TILE_PIXELS, 100);
     expect(tilesForBudget(est, 12, 1000, small)).toBe(24);
     expect(tilesForBudget(est, 12, 1000, limits)).toBe(2);
   });

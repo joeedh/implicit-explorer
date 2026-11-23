@@ -123,8 +123,36 @@ Plan 0001's phase 7: the path.ux upstream hooks, sample files, docs, and perform
 
 ## The moving preview
 
-Commit `a2cfe7d` (plan 0005, the low stage) was implemented without a pressure test. A fresh
-agent is testing it now. Its findings go here, and the ones that break something are fixed first.
+Commit `a2cfe7d` (plan 0005, the low stage) was implemented without a pressure test, against the
+project's rule. A fresh agent then tested it, with the real renderer code on a fake GPU.
+
+**Survived:** buffer sizes, bind groups, epochs, per-kernel estimates, idling, device loss, two
+views, the denoiser.
+
+**Broke, now fixed:**
+
+| Problem | Change |
+|---|---|
+| The first moves after each code change showed mostly background for 7 or more frames: the preview had only been measured on a tiny region, and dispatches grow 1.5x at a time. | `Warmup` measures the kernel first, with dispatches that grow in a region that's never shown. A dispatch that takes at most 50 ms in the worst case may grow faster. The low stage's scale is one that a single dispatch covers. |
+| The preview's arrival started a finished image over, and blanked the canvas in mid-orbit. | It resets nothing. The low stage switches at the next reset. |
+| The first full dispatches after a move used the cost of the view before it (107 ms where 12 were meant). | They start from 32k pixels. |
+| A dispatch too short for the timestamps read as free. | It counts as 0.05 ms. |
+| The last, small dispatch of an image set what the next could grow from. | Typical sizes count too. |
+| An ambient occlusion change during the low stage mixed two settings. | The low stage's uniforms are checked while it shows. |
+| Tiles too large for a view that had become slower stayed. | They shrink at 1.5 times the cap. |
+| A device lost while starting left the renderer "ready" without one. | Checked after starting. |
+
+- **Tests.** `tests/render_sim.test.ts` runs the renderer on that fake GPU (`tests/sim/`), with
+  random events. 15 of 16 deliberate bugs fail it. The other, not keeping the loop awake to finish
+  a warm-up, needs an order of events that the fake GPU can't produce.
+- **On the real GPU:** every early moved frame covers the canvas in both test scenes, and a warm-up
+  resets nothing. Single frames later in an orbit still miss (7% and all of the canvas, one frame
+  each in 40), when the GPU is late.
+- **Open, older than this:** with two views, orbiting one while the other accumulates leaves
+  background, because the scale is picked for the whole frame's budget.
+- **Open, older than this:** a heavy scene can settle on 32-pixel tiles and then path trace at half
+  speed or less (about 9,000 ms per megapixel instead of 4,500). Which happens depends on one
+  early timing. Both builds do it.
 
 ## Order
 
