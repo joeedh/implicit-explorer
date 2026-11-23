@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { nodegraph, nstructjs } from "../src/pathux_core.js";
 import { Document } from "../src/core/document/document.js";
 import { GraphFamily } from "../src/core/document/families.js";
-import { RenderMode } from "../src/core/document/render_settings.js";
+import { RenderMode } from "../src/core/document/render_enums.js";
 import { currentSchema, readFile, writeFile } from "../src/core/file/file_format.js";
 import { restoreDocument, snapshotDocument } from "../src/core/file/snapshot.js";
 import { FILE_VERSION } from "../src/core/version.js";

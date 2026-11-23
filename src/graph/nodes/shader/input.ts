@@ -13,7 +13,7 @@ export class ShdGeometry extends ShaderNode {
         position: new VectorSocket("out", { uiName: "Position", description: "The shaded point, in world space" }),
         local: new VectorSocket("out", { uiName: "Local position", description: "The shaded point in the space of the shape's Set Material node" }),
         normal: new VectorSocket("out", { uiName: "Normal", description: "The surface normal, a unit vector" }),
-        view: new VectorSocket("out", { uiName: "View", description: "Unit vector from the point toward the camera" }),
+        view: new VectorSocket("out", { uiName: "View", description: "Unit vector from the point toward the camera. For light that bounced, toward where it goes next: the surface that shows its reflection" }),
       },
     };
   }

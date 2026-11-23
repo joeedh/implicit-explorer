@@ -1,15 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { OrbitCamera } from "../src/render/camera.js";
 import {
-  MAX_ITERATIONS,
-  TILE_PIXELS,
+  MAX_PREVIEW_ITERATIONS,
+  MIN_TILE,
   frameBudget,
+  maxIterations,
   newEstimate,
   pickScale,
+  pickTileSize,
   pickTiles,
   recordMeasurement,
   tilesForBudget,
+  worstTileMs,
 } from "../src/render/schedule_model.js";
+
+const limits = { tile: 64, maxIters: MAX_PREVIEW_ITERATIONS, worstMs: 500 };
+const TILE_PIXELS = 64 * 64;
+const estimate = (o: { msPerMpx?: number; msPerIter?: number; lastPixels?: number }) => ({ ...newEstimate(), ...o });
 
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -51,38 +58,86 @@ describe("orbit camera", () => {
 describe("schedule model", () => {
   it("starts with one tile and grows by at most 1.5x per measurement", () => {
     const est = newEstimate();
-    expect(tilesForBudget(est, 12, 1000)).toBe(1);
-    recordMeasurement(est, 0.01, TILE_PIXELS, 1000, 1);
-    expect(tilesForBudget(est, 12, 1000)).toBe(2);
-    recordMeasurement(est, 0.02, TILE_PIXELS * 2, 2000, 2);
-    expect(tilesForBudget(est, 12, 1000)).toBe(3);
+    expect(tilesForBudget(est, 12, 1000, limits)).toBe(1);
+    recordMeasurement(est, 0.01, TILE_PIXELS, 1000);
+    expect(tilesForBudget(est, 12, 1000, limits)).toBe(2);
+    recordMeasurement(est, 0.02, TILE_PIXELS * 2, 2000);
+    expect(tilesForBudget(est, 12, 1000, limits)).toBe(3);
+  });
+
+  it("grows faster while the dispatches are tiny, whatever the tile size", () => {
+    const est = newEstimate();
+    const small = { ...limits, tile: MIN_TILE };
+    expect(tilesForBudget(est, 12, 1000, small)).toBe(1);
+    recordMeasurement(est, 0.01, MIN_TILE * MIN_TILE, 100);
+    expect(tilesForBudget(est, 12, 1000, small)).toBe(4);
+    recordMeasurement(est, 0.01, TILE_PIXELS, 1000);
+    expect(tilesForBudget(est, 12, 1000, small)).toBe(24);
+    expect(tilesForBudget(est, 12, 1000, limits)).toBe(2);
+  });
+
+  it("weights measurements by their size", () => {
+    const est = newEstimate();
+    // a tiny dispatch rounded up to 0.1 ms says 390 ms per megapixel
+    recordMeasurement(est, 0.1, 256, 2560);
+    expect(est.msPerMpx).toBeCloseTo(390.625, 3);
+    // a much larger one replaces it
+    recordMeasurement(est, 1, 100_000, 1e6);
+    expect(est.msPerMpx).toBeCloseTo(10, 6);
+    expect(est.msPerIter).toBeCloseTo(1e-6, 12);
+    // a leftover tile hardly moves it, and a usual one moves it by 30%
+    recordMeasurement(est, 0.1, 256, 2560);
+    expect(est.msPerMpx).toBeLessThan(10.4);
+    const before = est.msPerMpx!;
+    recordMeasurement(est, 2, 100_000, 1e6);
+    expect(est.msPerMpx! - before).toBeGreaterThan(0.29 * (20 - before));
+  });
+
+  it("bounds a tile's worst case by its size", () => {
+    expect(maxIterations("preview", 64)).toBe(MAX_PREVIEW_ITERATIONS);
+    expect([1, 4, 8, 16, 64].map((b) => maxIterations("path", b))).toEqual([1024, 1024, 2048, 4096, 4096]);
+    expect(pickTileSize(newEstimate(), 1024, 500)).toBe(MIN_TILE);
+    for (const msPerIter of [1e-9, 1e-5, 1.2e-4, 3e-4, 1e-3]) {
+      const est = estimate({ msPerIter });
+      const tile = pickTileSize(est, 1024, 500);
+      if (tile !== MIN_TILE) {
+        expect(worstTileMs(est, tile, 1024)).toBeLessThanOrEqual(500);
+      }
+      if (tile !== 64) {
+        expect(worstTileMs(est, tile * 2, 1024)).toBeGreaterThan(500);
+      }
+    }
+    expect(pickTileSize(estimate({ msPerIter: 1e-5 }), 1024, 500)).toBe(64);
+    expect(pickTileSize(estimate({ msPerIter: 3e-4 }), 1024, 500)).toBe(32);
+    // two views share the cap
+    expect(pickTileSize(estimate({ msPerIter: 3e-4 }), 1024, 250)).toBe(16);
   });
 
   it("fits the budget once grown, and never exceeds the tiles available", () => {
-    const est = { msPerMpx: 10, lastTiles: 1000 };
+    const est = estimate({ msPerMpx: 10, lastPixels: 1000 * TILE_PIXELS });
     // 10 ms/Mpx is 0.041 ms per tile, so 12 ms is 292 tiles
-    expect(tilesForBudget(est, 12, 1000)).toBe(292);
-    expect(tilesForBudget(est, 12, 7)).toBe(7);
-    expect(tilesForBudget(est, 12, 0)).toBe(0);
+    expect(tilesForBudget(est, 12, 1000, limits)).toBe(292);
+    expect(tilesForBudget(est, 12, 7, limits)).toBe(7);
+    expect(tilesForBudget(est, 12, 0, limits)).toBe(0);
   });
 
   it("caps the worst case of a submit", () => {
     // cheap on average, but each iteration costs enough that a full march would be slow
-    const est = { msPerMpx: 1, msPerIter: 1e-6, lastTiles: 10000 };
-    const n = tilesForBudget(est, 12, 10000, 500);
-    expect(n * TILE_PIXELS * MAX_ITERATIONS * 1e-6).toBeLessThanOrEqual(500);
-    expect(n).toBeLessThan(tilesForBudget({ msPerMpx: 1, lastTiles: 10000 }, 12, 10000));
+    const est = estimate({ msPerMpx: 1, msPerIter: 1e-6, lastPixels: 10000 * TILE_PIXELS });
+    const n = tilesForBudget(est, 12, 10000, limits);
+    expect(n * TILE_PIXELS * MAX_PREVIEW_ITERATIONS * 1e-6).toBeLessThanOrEqual(500);
+    expect(n).toBeLessThan(tilesForBudget(estimate({ msPerMpx: 1, lastPixels: 10000 * TILE_PIXELS }), 12, 10000, limits));
   });
 
   it("picks the cheapest scale when unmeasured, and keeps its scale within the hysteresis band", () => {
     expect(pickScale(newEstimate(), 1920, 1080, 12)).toBe(8);
-    const est = { msPerMpx: 40, lastTiles: 1 }; // 1080p is 83 ms
+    const est = estimate({ msPerMpx: 40 }); // 1080p is 83 ms
     const s = pickScale(est, 1920, 1080, 12);
     expect(s).toBe(3); // 1/9 of the pixels: 9.2 ms
     // a small cost change keeps the scale
-    expect(pickScale({ msPerMpx: 50, lastTiles: 1 }, 1920, 1080, 12, s)).toBe(3);
+    expect(pickScale(estimate({ msPerMpx: 50 }), 1920, 1080, 12, s)).toBe(3);
     // a large one moves it
-    expect(pickScale({ msPerMpx: 200, lastTiles: 1 }, 1920, 1080, 12, s)).toBe(6); // 320x180 is 11.5 ms
+    expect(pickScale(estimate({ msPerMpx: 200 }), 1920, 1080, 12, s)).toBe(6); // 320x180 is 11.5 ms
   });
 
   it("ties the budget to the display rate", () => {

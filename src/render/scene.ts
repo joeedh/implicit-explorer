@@ -1,16 +1,26 @@
 import type { Document } from "../core/document/document.js";
 import { compileDocument, writeParams, type CompiledScene, type NodeMessage } from "../graph/codegen/index.js";
+import { kernelKind, type KernelKind } from "./kernel_kind.js";
 import { TRACE_HEADER, TRACE_HEADER_LINES } from "./kernels/bindings.js";
+import { PATH_KERNEL } from "./kernels/path.js";
 import { PREVIEW_KERNEL } from "./kernels/preview.js";
+import { PipelineCache } from "./pipeline_cache.js";
 import type { GpuResources } from "./resources.js";
 
-/** The pipeline currently rendering, with the params buffer laid out for it. */
-export interface LivePipeline {
-  hash: string;
-  pipeline: GPUComputePipeline;
+const KERNELS: Record<KernelKind, string> = { preview: PREVIEW_KERNEL, path: PATH_KERNEL };
+
+/** The params buffer, which a scene's pipelines share. */
+interface SceneParams {
   params: GPUBuffer;
   paramsGroup: GPUBindGroup;
-  /** Bumps whenever a new pipeline goes live; views reset their cost estimates on it. */
+}
+
+/** The pipeline currently rendering, with the params buffer laid out for it. */
+export interface LivePipeline extends SceneParams {
+  hash: string;
+  kind: KernelKind;
+  pipeline: GPUComputePipeline;
+  /** Bumps whenever another pipeline goes live; views reset their cost estimates on it. */
   serial: number;
 }
 
@@ -25,46 +35,51 @@ export type CompileState = "idle" | "compiling" | "error";
 
 /**
  * Turns the document into a live trace pipeline. check() runs from the render loop while
- * the app is active: it recompiles when asked, starts a pipeline build when the code
- * changed, and uploads params when their values did. See docs/plans/0003 (Change
- * detection) for why an equal-hash compile still replaces the scene.
+ * the app is active: it recompiles when asked, starts a pipeline build when the code or the
+ * kernel changed, and uploads params when their values did. See docs/plans/0003 (Change
+ * detection) for why an equal-hash compile still replaces the scene. Until the wanted
+ * pipeline is ready, the old one keeps rendering.
  */
 export class SceneManager {
   /** The latest compile. Its slots point at the current Node objects. */
   scene: CompiledScene | undefined;
   live: LivePipeline | undefined;
-  /** Bumps when what the views render changed: a new pipeline or new param values. */
+  /** Bumps when what the views render changed: another pipeline or new param values. */
   version = 0;
   /** Bumps on every compile, so editors know to refresh their message badges. */
   compileSerial = 0;
   compileMs = 0;
   lastBuildMs = 0;
-  buildError: string | undefined;
 
   private res: GpuResources | undefined;
   private liveScene: CompiledScene | undefined;
-  private building: { gen: number; hash: string } | undefined;
-  /** A hash whose build failed; it isn't retried until the code changes. */
-  private failedHash: string | undefined;
-  private gen = 0;
   private serial = 0;
-  private gpuMessages: { hash: string; items: GpuMessage[] } | undefined;
+  private gpuMessages: { hash: string; kind: KernelKind; items: GpuMessage[] } | undefined;
   private scratch = new Float32Array(4);
   private uploaded = new Uint32Array(0);
+  private readonly cache = new PipelineCache<SceneParams, GPUComputePipeline>((s) => {
+    // frames in flight may still read the buffer
+    void this.res?.device.queue.onSubmittedWorkDone().then(() => s.params.destroy());
+  });
 
   constructor(private readonly onSettled: () => void) {}
 
   get state(): CompileState {
-    return this.building !== undefined ? "compiling" : this.buildError !== undefined ? "error" : "idle";
+    return this.cache.state === "building" ? "compiling" : this.cache.error !== undefined ? "error" : "idle";
+  }
+
+  /** Whether a build is running, for this kernel or another one. */
+  get building(): boolean {
+    return this.cache.busy;
+  }
+
+  get buildError(): string | undefined {
+    return this.cache.error;
   }
 
   attach(res: GpuResources) {
+    this.detach();
     this.res = res;
-    this.failedHash = undefined;
-    this.live = undefined;
-    this.liveScene = undefined;
-    this.building = undefined;
-    this.uploaded = new Uint32Array(0);
   }
 
   /** Forgets every GPU object; called on device loss. A later attach rebuilds. */
@@ -72,27 +87,45 @@ export class SceneManager {
     this.res = undefined;
     this.live = undefined;
     this.liveScene = undefined;
-    this.building = undefined;
-    this.gen++;
+    this.uploaded = new Uint32Array(0);
+    this.cache.clear();
   }
 
   /** Compiles (when compile is set) and syncs params; returns whether the render changed. */
   check(doc: Document, compile: boolean): boolean {
-    if (compile || this.scene === undefined) {
+    let s = this.scene;
+    if (compile || s === undefined) {
       const t0 = performance.now();
-      const s = compileDocument(doc);
+      s = compileDocument(doc);
       this.compileMs = performance.now() - t0;
       this.scene = s;
       this.compileSerial++;
       if (this.live !== undefined && s.hash === this.live.hash) {
         this.liveScene = s;
       }
-      const known = s.hash === this.live?.hash || s.hash === this.building?.hash || s.hash === this.failedHash;
-      if (this.res !== undefined && !known) {
+    }
+    if (this.res !== undefined) {
+      const state = this.cache.want(s.hash, kernelKind(doc.renderSettings));
+      if (state === "missing") {
         void this.build(s, this.res);
+      } else if (state === "ready") {
+        this.activate();
       }
     }
     return this.syncParams();
+  }
+
+  private activate() {
+    const next = this.cache.activate();
+    if (next === undefined) {
+      return;
+    }
+    if (next.hash !== this.live?.hash) {
+      this.uploaded = new Uint32Array(0);
+      this.liveScene = this.scene;
+    }
+    this.live = { hash: next.hash, kind: next.kind, pipeline: next.pipeline, ...next.shared, serial: ++this.serial };
+    this.version++;
   }
 
   private syncParams(): boolean {
@@ -118,14 +151,14 @@ export class SceneManager {
   }
 
   private async build(scene: CompiledScene, res: GpuResources) {
-    const gen = ++this.gen;
-    this.building = { gen, hash: scene.hash };
+    const job = this.cache.start();
     const t0 = performance.now();
     const device = res.device;
+    const label = `${job.kind} ${job.hash}`;
     try {
-      const module = device.createShaderModule({ label: `scene ${scene.hash}`, code: `${TRACE_HEADER}${scene.wgsl}${PREVIEW_KERNEL}` });
+      const module = device.createShaderModule({ label, code: `${TRACE_HEADER}${scene.wgsl}${KERNELS[job.kind]}` });
       const info = await module.getCompilationInfo();
-      if (gen !== this.gen) {
+      if (!this.cache.current(job)) {
         return;
       }
       const sceneLines = scene.lineNodes.length - 1;
@@ -135,66 +168,51 @@ export class SceneManager {
           const line = m.lineNum - TRACE_HEADER_LINES;
           return { sceneLine: line >= 1 && line <= sceneLines ? line : undefined, text: m.message, warning: m.type === "warning" };
         });
-      this.gpuMessages = { hash: scene.hash, items };
+      this.gpuMessages = { hash: job.hash, kind: job.kind, items };
       for (const m of items.filter((x) => x.sceneLine === undefined)) {
         console.error(`renderer kernel: ${m.text}`);
       }
       if (items.some((m) => !m.warning)) {
-        this.buildError = "The shader didn't compile";
-        this.failedHash = scene.hash;
+        this.cache.fail(job, "The shader didn't compile");
         return;
       }
 
-      const pipeline = await device.createComputePipelineAsync({
-        label: `trace ${scene.hash}`,
-        layout: res.traceLayout,
-        compute: { module, entryPoint: "trace" },
-      });
-      if (gen !== this.gen || res !== this.res) {
+      const pipeline = await device.createComputePipelineAsync({ label, layout: res.traceLayout, compute: { module, entryPoint: "trace" } });
+      if (!this.cache.current(job)) {
         return;
       }
-      const params = device.createBuffer({
-        label: "params",
-        size: Math.max(1, scene.paramCount) * 16,
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      this.cache.finish(job, pipeline, () => {
+        const params = device.createBuffer({
+          label: "params",
+          size: Math.max(1, scene.paramCount) * 16,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        });
+        const paramsGroup = device.createBindGroup({ layout: res.paramsLayout, entries: [{ binding: 0, resource: { buffer: params } }] });
+        return { params, paramsGroup };
       });
-      const paramsGroup = device.createBindGroup({ layout: res.paramsLayout, entries: [{ binding: 0, resource: { buffer: params } }] });
-      const old = this.live;
-      if (old !== undefined) {
-        // frames in flight may still read the old buffer
-        void device.queue.onSubmittedWorkDone().then(() => old.params.destroy());
-      }
-      this.live = { hash: scene.hash, pipeline, params, paramsGroup, serial: ++this.serial };
-      this.liveScene = this.scene?.hash === scene.hash ? this.scene : scene;
-      this.uploaded = new Uint32Array(0);
-      this.buildError = undefined;
-      this.failedHash = undefined;
       this.lastBuildMs = performance.now() - t0;
+      this.activate();
       this.syncParams();
-      this.version++;
     } catch (e) {
-      if (gen === this.gen) {
-        this.buildError = `The shader didn't build: ${(e as Error).message}`;
-        this.failedHash = scene.hash;
+      if (this.cache.current(job)) {
+        this.cache.fail(job, `The shader didn't build: ${(e as Error).message}`);
         console.error(e);
       }
     } finally {
-      if (gen === this.gen) {
-        this.building = undefined;
-      }
       this.onSettled();
     }
   }
 
   /**
    * Codegen messages, plus GPU compile messages mapped to nodes through the latest compile.
-   * GPU messages come from the build of one hash and are only shown while it's current.
+   * GPU messages come from one build and are only shown while that's the wanted one.
    */
   messages(): NodeMessage[] {
     const out: NodeMessage[] = [...(this.scene?.messages ?? [])];
     const scene = this.scene;
-    if (scene !== undefined && this.gpuMessages?.hash === scene.hash) {
-      for (const m of this.gpuMessages.items) {
+    const gpu = this.gpuMessages;
+    if (scene !== undefined && gpu?.hash === scene.hash && gpu.kind === this.cache.kind) {
+      for (const m of gpu.items) {
         const node = m.sceneLine !== undefined ? scene.lineNodes[m.sceneLine] : undefined;
         const text = node !== undefined ? `Shader compiler: ${m.text}` : `Internal renderer error: ${m.text}`;
         out.push({ node, message: text, warning: m.warning });

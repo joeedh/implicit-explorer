@@ -1,12 +1,21 @@
 import { nstructjs, simple, UIBase, PanelFlags, type IAreaDef, type PanelManager, type Container } from "../../pathux.js";
-import { RenderMode } from "../../core/document/render_settings.js";
 import { ViewDollyOp, ViewOrbitOp, ViewPanOp, type CameraHost } from "../../core/ops/view_ops.js";
 import { OrbitCamera } from "../../render/camera.js";
+import type { DenoiseState } from "../../render/denoise.js";
+import { kernelKind, type KernelKind } from "../../render/kernel_kind.js";
 import { getRenderer } from "../../render/renderer.js";
 import { RenderView } from "../../render/view.js";
 
 /** How often the Stats panel refreshes, in ms. */
 const STATS_MS = 250;
+
+/** Follows the sample count in the Stats panel. */
+const DENOISE_TEXT: Record<DenoiseState, string> = {
+  off: "",
+  running: ", denoising",
+  done: ", denoised",
+  failed: ", not enough memory to denoise",
+};
 
 /**
  * The render canvas: a live preview of the implicit surface. The camera is this editor's
@@ -22,7 +31,8 @@ export class RenderEditor extends simple.Editor implements CameraHost {
   private resizeObserver: ResizeObserver | undefined;
   private statsBox: Container | undefined;
   private statusLabel: HTMLElement | undefined;
-  private modeNote: HTMLElement | undefined;
+  /** Widgets that only apply to one kernel. */
+  private kindWidgets: { kind: KernelKind; widget: HTMLElement }[] = [];
   private lastStats = 0;
 
   static STRUCT =
@@ -38,7 +48,7 @@ export class RenderEditor extends simple.Editor implements CameraHost {
     this.canvas.style.height = "100%";
     this.canvas.style.display = "block";
     this.canvas.style.touchAction = "none";
-    this.view = new RenderView(this);
+    this.view = new RenderView(this, () => getRenderer().kick());
   }
 
   static define(): IAreaDef {
@@ -67,14 +77,11 @@ export class RenderEditor extends simple.Editor implements CameraHost {
         c.useDataPathUndo = true;
         const rs = "document.renderSettings";
         c.prop(`${rs}.mode`);
-        const note = c.label("Path tracing comes in a later version; Path Trace mode shows the preview for now.");
-        note.style.whiteSpace = "normal";
-        note.style.opacity = "0.7";
-        this.modeNote = note;
-        c.prop(`${rs}.previewSamples`);
-        c.prop(`${rs}.targetSamples`);
-        c.prop(`${rs}.maxBounces`);
-        c.prop(`${rs}.denoise`);
+        this.kindProp(c, "preview", `${rs}.previewSamples`);
+        this.kindProp(c, "path", `${rs}.targetSamples`);
+        this.kindProp(c, "path", `${rs}.maxBounces`);
+        this.kindProp(c, "path", `${rs}.clampIndirect`);
+        this.kindProp(c, "path", `${rs}.denoise`);
         c.prop(`${rs}.exposure`);
         c.prop(`${rs}.tonemap`);
         c.prop(`${rs}.debugView`);
@@ -94,7 +101,7 @@ export class RenderEditor extends simple.Editor implements CameraHost {
         c.prop(`${rs}.sunAngle`);
         c.prop(`${rs}.skyColor`);
         c.prop(`${rs}.skyStrength`);
-        c.prop(`${rs}.aoStrength`);
+        this.kindProp(c, "preview", `${rs}.aoStrength`);
       },
     });
     panels.panel({
@@ -216,8 +223,32 @@ export class RenderEditor extends simple.Editor implements CameraHost {
     getRenderer().kick();
   }
 
+  /** Adds a setting that only applies to one kernel, in a column that updateKindWidgets can hide. */
+  private kindProp(c: Container, kind: KernelKind, path: string) {
+    const widget = c.col();
+    // the labels copy their parent's display, so that can't be the one that's hidden
+    widget.col().prop(path);
+    this.kindWidgets.push({ kind, widget });
+  }
+
+  /** Shows only the settings that are in effect. */
+  private updateKindWidgets() {
+    const rs = window._appstate?.document.renderSettings;
+    if (rs === undefined) {
+      return;
+    }
+    const kind = kernelKind(rs);
+    for (const k of this.kindWidgets) {
+      const display = k.kind === kind ? "flex" : "none";
+      if (k.widget.style.display !== display) {
+        k.widget.style.display = display;
+      }
+    }
+  }
+
   override update() {
     super.update();
+    this.updateKindWidgets();
     const now = performance.now();
     if (now - this.lastStats < STATS_MS) {
       return;
@@ -239,10 +270,6 @@ export class RenderEditor extends simple.Editor implements CameraHost {
         this.statusLabel.textContent = text;
       }
     }
-    if (this.modeNote !== undefined) {
-      const show = window._appstate?.document.renderSettings.mode === RenderMode.PATH_TRACE;
-      this.modeNote.style.display = show ? "" : "none";
-    }
     this.rebuildStats(stats);
   }
 
@@ -253,7 +280,7 @@ export class RenderEditor extends simple.Editor implements CameraHost {
     }
     const v = this.view;
     const lines = [
-      v.stage === "full" ? `Samples: ${v.samples} of ${v.target}` : `Interactive, 1/${v.scale} resolution`,
+      v.stage === "full" ? `Samples: ${v.samples} of ${v.target}${DENOISE_TEXT[v.denoiseState]}` : `Interactive, 1/${v.scale} resolution`,
       `GPU time per frame: ${v.lastFrameMs.toFixed(2)} ms`,
       `Cost: ${v.est.msPerMpx !== undefined ? v.est.msPerMpx.toFixed(1) + " ms per megapixel" : "measuring"}`,
       `Shape size: ${stats.expandedSize} steps; materials: ${stats.materialSize}`,

@@ -1,21 +1,5 @@
 import { nstructjs, Vector3, type DataAPI, type DataStruct, type StructReader } from "../../pathux_core.js";
-
-export enum RenderMode {
-  PREVIEW = 0,
-  PATH_TRACE = 1,
-}
-
-export enum DebugView {
-  NONE = 0,
-  STEPS = 1,
-  NORMALS = 2,
-}
-
-export enum Tonemap {
-  AGX = 0,
-  ACES = 1,
-  NONE = 2,
-}
+import { DebugView, RenderMode, Tonemap } from "./render_enums.js";
 
 /** Per-file render settings. Cameras live in each render editor, not here. */
 export class RenderSettings {
@@ -24,6 +8,8 @@ export class RenderSettings {
   previewSamples = 32;
   targetSamples = 256;
   maxBounces = 4;
+  /** Most light a path traced sample may bring from its second bounce on; 0 is no limit. */
+  clampIndirect = 0.0;
   denoise = true;
   exposure = 0.0;
   tonemap = Tonemap.AGX;
@@ -58,6 +44,7 @@ implicit.RenderSettings {
   aoStrength    : float;
   previewSamples: int;
   debugView     : int;
+  clampIndirect : float;
 }`,
   );
 
@@ -76,10 +63,13 @@ implicit.RenderSettings {
     st.int("targetSamples", "targetSamples", "Path Trace Samples", "Samples per pixel the path tracer accumulates before the image is final")
       .range(1, 65536)
       .noUnits();
-    st.int("maxBounces", "maxBounces", "Max Bounces", "Maximum number of light bounces in path trace mode")
+    st.int("maxBounces", "maxBounces", "Max Bounces", "How many times light may bounce. 1 is direct light, and each one more adds a bounce of indirect light")
       .range(1, 64)
       .noUnits();
-    st.bool("denoise", "denoise", "Denoise", "Denoise the image once the sample target is reached");
+    st.float("clampIndirect", "clampIndirect", "Clamp Indirect", "Limits light from the second bounce on, to remove bright specks. Darkens the image a little; 0 turns it off")
+      .range(0, 1000)
+      .noUnits();
+    st.bool("denoise", "denoise", "Denoise", "Remove the remaining noise once the sample target is reached");
     st.float("exposure", "exposure", "Exposure", "Exposure adjustment in stops")
       .range(-16, 16)
       .noUnits();
@@ -102,7 +92,24 @@ implicit.RenderSettings {
       .range(0, 1000)
       .noUnits();
     st.enum("debugView", "debugView", DebugView, "Debug View", "Show a diagnostic image instead of the shaded one")
-      .uiNames({ NONE: "None", STEPS: "Steps (march cost)", NORMALS: "Normals" });
+      .uiNames({
+        NONE: "None",
+        STEPS: "Steps (march cost)",
+        NORMALS: "Normals",
+        MATERIAL: "Material",
+        ALBEDO: "Albedo",
+        DEPTH: "Depth",
+        SLOPE: "Distance slope",
+      })
+      .descriptions({
+        NONE: "Show the shaded image",
+        STEPS: "How many times the shape was evaluated for each pixel, from blue to red",
+        NORMALS: "Which way the surface faces",
+        MATERIAL: "A color for each material",
+        ALBEDO: "The share of light each surface reflects",
+        DEPTH: "Distance from the camera; nearer is brighter",
+        SLOPE: "How fast the shape's distance changes at the surface. Red is 1, the ideal. Less means that a node scales distances down, which costs steps. Edges also read less",
+      });
     st.float("aoStrength", "aoStrength", "AO Strength", "Strength of ambient occlusion in preview mode")
       .range(0, 4)
       .noUnits();

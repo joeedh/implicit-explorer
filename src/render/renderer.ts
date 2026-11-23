@@ -2,8 +2,8 @@ import type { Document } from "../core/document/document.js";
 import { getGpu, type Gpu, type GpuInfo } from "./gpu/device.js";
 import { GpuResources } from "./resources.js";
 import { SceneManager } from "./scene.js";
-import { frameBudget } from "./schedule_model.js";
-import type { RenderView } from "./view.js";
+import { WORST_CASE_MS, frameBudget } from "./schedule_model.js";
+import type { RenderView, ViewBudget } from "./view.js";
 
 /** The renderer counts as active this long after the last input event or kick. */
 const ACTIVE_MS = 500;
@@ -26,7 +26,17 @@ export interface RenderStats {
   expandedSize: number;
   materialSize: number;
   inFlight: number;
-  views: { stage: string; scale: number; samples: number; target: number; frameMs: number; msPerMpx: number | undefined }[];
+  views: {
+    kind: string;
+    stage: string;
+    scale: number;
+    tile: number;
+    samples: number;
+    target: number;
+    frameMs: number;
+    msPerMpx: number | undefined;
+    denoise: string;
+  }[];
 }
 
 /**
@@ -107,12 +117,15 @@ export class Renderer {
       materialSize: this.scene.scene?.materialSize ?? 0,
       inFlight: this.inFlight,
       views: [...this.views].map((v) => ({
+        kind: v.kind,
         stage: v.stage,
         scale: v.scale,
+        tile: v.tile,
         samples: v.samples,
         target: v.target,
         frameMs: v.lastFrameMs,
         msPerMpx: v.est.msPerMpx,
+        denoise: v.denoiseState,
       })),
     };
   }
@@ -223,17 +236,21 @@ export class Renderer {
     const res = this.res;
     if (res !== undefined && doc !== undefined && this.gpuState === "ready") {
       const rs = doc.renderSettings;
+      // a submit may hold a dispatch of every view, and the cap is on the whole of it
+      const worstMs = WORST_CASE_MS / Math.max(1, [...this.views].filter((v) => v.width > 0).length);
       for (const v of this.views) {
-        v.update(now, rs, this.scene, budget);
+        v.update(now, rs, this.scene, { ms: budget, worstMs });
       }
       const live = this.scene.live;
       const working = [...this.views].filter((v) => v.hasWork());
-      const trace = live !== undefined && this.inFlight < MAX_IN_FLIGHT && working.length > 0;
-      const share = budget / Math.max(1, working.length);
-      if (trace || [...this.views].some((v) => v.needsDisplay)) {
+      const free = this.inFlight < MAX_IN_FLIGHT;
+      const trace = live !== undefined && free && working.length > 0;
+      const denoise = free && [...this.views].some((v) => v.denoising);
+      const share: ViewBudget = { ms: budget / Math.max(1, working.length), worstMs };
+      if (trace || denoise || [...this.views].some((v) => v.needsDisplay)) {
         const enc = res.device.createCommandEncoder();
         for (const v of this.views) {
-          v.encode(enc, rs, trace ? live : undefined, share);
+          v.encode(enc, rs, trace ? live : undefined, share, denoise);
         }
         const t0 = performance.now();
         res.device.queue.submit([enc.finish()]);
@@ -253,9 +270,9 @@ export class Renderer {
       this.kicked ||
       now - this.lastActivity < ACTIVE_MS ||
       this.inFlight > 0 ||
-      this.scene.state === "compiling" ||
+      this.scene.building ||
       this.gpuState === "starting" ||
-      [...this.views].some((v) => v.attached && ((this.scene.live !== undefined && !v.converged) || v.needsDisplay));
+      [...this.views].some((v) => v.attached && ((this.scene.live !== undefined && !v.converged) || v.needsDisplay || v.denoising));
     if (busy) {
       requestAnimationFrame((t) => this.frame(t));
     } else {

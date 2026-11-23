@@ -3,70 +3,110 @@
  * run it. The design is in docs/plans/0003-nodes-and-preview.md (Scheduling).
  */
 
-/** Pixels per tile edge; a tile is TILE x TILE pixels, eight 8x8 workgroups square. */
-export const TILE = 64;
-export const TILE_PIXELS = TILE * TILE;
+import type { KernelKind } from "./kernel_kind.js";
 
-/** sdf evaluations one sample can make at most: march, normals, shadow and AO. */
+/** Pixels per tile edge a view can use. A dispatch covers at least one tile. */
+export const TILE_SIZES = [64, 32, 16] as const;
+export const MIN_TILE = 16;
+
+/** sdf evaluations one preview sample can make at most: march, normals, shadow and AO. */
 export const MAX_MARCH = 256;
 export const MAX_SHADOW = 96;
 export const AO_TAPS = 5;
-export const MAX_ITERATIONS = MAX_MARCH + 4 + MAX_SHADOW + AO_TAPS;
+export const MAX_PREVIEW_ITERATIONS = MAX_MARCH + 4 + MAX_SHADOW + AO_TAPS;
+
+/** sdf evaluations one sample of a kernel can make at most. A path that gets there ends. */
+export function maxIterations(kind: KernelKind, maxBounces: number): number {
+  return kind === "path" ? Math.max(1024, Math.min(4096, 256 * maxBounces)) : MAX_PREVIEW_ITERATIONS;
+}
 
 /** Low-stage scales, in pixels per low-res pixel along each axis. */
 export const SCALES = [1, 2, 3, 4, 6, 8] as const;
 
 /** The cap on a whole submit's worst-case cost: well under the ~2 s driver timeout. */
 export const WORST_CASE_MS = 500;
+/** How much a dispatch may grow over the last measured one: fast while it's tiny. */
 export const GROWTH = 1.5;
+export const EARLY_GROWTH = 4;
+const EARLY_PIXELS = 4096;
+/** Measurements of a new pipeline before its tile size is trusted. */
+export const SETTLED_MEASUREMENTS = 5;
 
 export interface CostEstimate {
   /** GPU ms for one sample over a million pixels; undefined until measured. */
   msPerMpx?: number;
   /** GPU ms per sdf evaluation, from the kernel's iteration count. */
   msPerIter?: number;
-  /** Tiles the last measured dispatch had; growth is capped relative to it. */
-  lastTiles: number;
+  /** Pixels in the last measured dispatch; growth is capped relative to it. */
+  lastPixels: number;
+  /** Pixels in a typical recent dispatch, which measurements are weighted against. */
+  typicalPixels: number;
+  measurements: number;
 }
 
 export function newEstimate(): CostEstimate {
-  return { lastTiles: 1 };
+  return { lastPixels: 0, typicalPixels: 0, measurements: 0 };
 }
 
 const EMA = 0.3;
 
-/** Folds a measured dispatch into the estimate. */
-export function recordMeasurement(est: CostEstimate, ms: number, pixels: number, iterations: number, tiles: number) {
+/**
+ * Folds a measured dispatch into the estimate. The timestamps can be as coarse as 0.1 ms, so
+ * a dispatch counts less when it's smaller than usual, and one much larger replaces the rest.
+ */
+export function recordMeasurement(est: CostEstimate, ms: number, pixels: number, iterations: number) {
   if (!(ms >= 0) || pixels <= 0) {
     return;
   }
-  const perMpx = ms / (pixels / 1e6);
-  est.msPerMpx = est.msPerMpx === undefined ? perMpx : est.msPerMpx + EMA * (perMpx - est.msPerMpx);
+  const alpha = pixels >= 3 * est.typicalPixels ? 1 : EMA * Math.min(1, pixels / est.typicalPixels);
+  const fold = (old: number | undefined, x: number) => (old === undefined ? x : old + alpha * (x - old));
+  est.msPerMpx = fold(est.msPerMpx, ms / (pixels / 1e6));
   if (iterations > 0) {
-    const perIter = ms / iterations;
-    est.msPerIter = est.msPerIter === undefined ? perIter : est.msPerIter + EMA * (perIter - est.msPerIter);
+    est.msPerIter = fold(est.msPerIter, ms / iterations);
   }
-  est.lastTiles = tiles;
+  est.typicalPixels = fold(est.typicalPixels, pixels);
+  est.lastPixels = pixels;
+  est.measurements++;
+}
+
+/** What bounds one dispatch, apart from the time budget. */
+export interface DispatchLimits {
+  /** Pixels per tile edge. */
+  tile: number;
+  /** See maxIterations. */
+  maxIters: number;
+  /** The worst case a submit may have, shared among the views in it. */
+  worstMs: number;
+}
+
+/** The cost of one tile if every pixel runs every iteration; undefined when unmeasured. */
+export function worstTileMs(est: CostEstimate, tile: number, maxIters: number): number | undefined {
+  return est.msPerIter === undefined ? undefined : tile * tile * maxIters * est.msPerIter;
+}
+
+/** The largest tile whose worst case fits; the smallest while unmeasured. */
+export function pickTileSize(est: CostEstimate, maxIters: number, worstMs: number): number {
+  return TILE_SIZES.find((t) => (worstTileMs(est, t, maxIters) ?? Infinity) <= worstMs) ?? MIN_TILE;
 }
 
 /**
  * How many tiles fit a budget. Unmeasured, it's one. Otherwise it's the most the average
- * cost allows, capped at GROWTH times the last measured count and by the worst case (every
- * pixel running every iteration) staying under worstMs.
+ * cost allows, capped by growth over the last measured dispatch and by the worst case.
  */
-export function tilesForBudget(est: CostEstimate, budgetMs: number, available: number, worstMs = WORST_CASE_MS): number {
+export function tilesForBudget(est: CostEstimate, budgetMs: number, available: number, limits: DispatchLimits): number {
   if (available <= 0) {
     return 0;
   }
   if (est.msPerMpx === undefined) {
     return 1;
   }
-  const perTile = (est.msPerMpx * TILE_PIXELS) / 1e6;
-  let n = Math.floor(budgetMs / Math.max(perTile, 1e-6));
-  n = Math.min(n, Math.ceil(est.lastTiles * GROWTH));
-  if (est.msPerIter !== undefined) {
-    const worstPerTile = TILE_PIXELS * MAX_ITERATIONS * est.msPerIter;
-    n = Math.min(n, Math.floor(worstMs / Math.max(worstPerTile, 1e-9)));
+  const pixels = limits.tile * limits.tile;
+  const growth = est.lastPixels < EARLY_PIXELS ? EARLY_GROWTH : GROWTH;
+  let n = Math.floor(budgetMs / Math.max((est.msPerMpx * pixels) / 1e6, 1e-6));
+  n = Math.min(n, Math.ceil((est.lastPixels * growth) / pixels));
+  const worst = worstTileMs(est, limits.tile, limits.maxIters);
+  if (worst !== undefined) {
+    n = Math.min(n, Math.floor(limits.worstMs / Math.max(worst, 1e-9)));
   }
   return Math.max(1, Math.min(n, available));
 }

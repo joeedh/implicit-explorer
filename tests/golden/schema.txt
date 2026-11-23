@@ -852,6 +852,7 @@ skyStrength : float;
 aoStrength : float;
 previewSamples : int;
 debugView : int;
+clampIndirect : float;
 }
 implicit.ScalarSocket id=1672045733 {
 socketId : string;

@@ -12,8 +12,10 @@ struct Display {
   low: vec4u,
   // x, y: tiles per row in the full and low regions; z: first low tile's epoch slot; w: seed
   tiles: vec4u,
-  // x: exposure multiplier; y: tonemap (0 AgX, 1 ACES, 2 clamp)
+  // x: exposure multiplier
   opts: vec4f,
+  // x: tonemap (0 AgX, 1 ACES, 2 clamp); y: tile size; z: 1 to show the denoised image
+  mode: vec4u,
   // rgb: background, already display-encoded
   bg: vec4f,
 }
@@ -21,8 +23,8 @@ struct Display {
 @group(0) @binding(0) var<uniform> disp: Display;
 @group(0) @binding(1) var<storage, read> accum: array<vec4f>;
 @group(0) @binding(2) var<storage, read> tile_epoch: array<u32>;
-
-const TILE = 64u;
+// per pixel of the full region: rgb as three halves
+@group(0) @binding(3) var<storage, read> denoised: array<vec2u>;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -33,7 +35,7 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 fn low_at(x: i32, y: i32) -> vec4f {
   let cx = u32(clamp(x, 0, i32(disp.low.y) - 1));
   let cy = u32(clamp(y, 0, i32(disp.low.z) - 1));
-  if (tile_epoch[disp.tiles.z + (cy / TILE) * disp.tiles.y + cx / TILE] != disp.tiles.w) {
+  if (tile_epoch[disp.tiles.z + (cy / disp.mode.y) * disp.tiles.y + cx / disp.mode.y] != disp.tiles.w) {
     return vec4f(0.0);
   }
   return accum[disp.low.x + cy * disp.low.y + cx];
@@ -79,12 +81,16 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let y = u32(pos.y);
   var c = vec3f(0.0);
   var have = false;
-  let fresh = x < disp.full.y && y < disp.full.z && tile_epoch[(y / TILE) * disp.tiles.x + x / TILE] == disp.tiles.w;
+  let fresh = x < disp.full.y && y < disp.full.z && tile_epoch[(y / disp.mode.y) * disp.tiles.x + x / disp.mode.y] == disp.tiles.w;
   if (fresh) {
     let a = accum[disp.full.x + y * disp.full.y + x];
     if (a.w > 0.0) {
       c = a.rgb / a.w;
       have = true;
+      if (disp.mode.z != 0u) {
+        let d = denoised[y * disp.full.y + x];
+        c = vec3f(unpack2x16float(d.x), unpack2x16float(d.y).x);
+      }
     }
   }
   if (!have && disp.low.w > 1u && disp.low.y > 0u) {
@@ -114,7 +120,7 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0);
   }
   c *= disp.opts.x;
-  let tm = u32(disp.opts.y);
+  let tm = disp.mode.x;
   if (tm == 0u) {
     return vec4f(agx(c), 1.0);
   } else if (tm == 1u) {
@@ -124,5 +130,5 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 }
 `;
 
-/** Size of Display in bytes: five vec4s. */
-export const DISPLAY_BYTES = 5 * 16;
+/** Size of Display in bytes: six vec4s. */
+export const DISPLAY_BYTES = 6 * 16;
