@@ -146,6 +146,13 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   a pipeline build. With no arguments it checks the codegen goldens in
   `tests/golden/wgsl/`.
 
+## Timing the node editor
+
+- `node tools/bench_graph_sync.mjs [--runs N]` times how long the node editor takes to build a
+  60-node graph, laid out with `arrangeNodes()`. `medianSyncMs` is the blocking call;
+  `medianMs` adds 30 frames, so about 500 ms of it is waiting at 60 Hz. The machine's speed
+  can double between runs a few minutes apart, so only compare builds by alternating them.
+
 ## Inspecting the renderer
 
 - `_debug.renderStats()` reports the loop state, the compile state and per-view progress:
