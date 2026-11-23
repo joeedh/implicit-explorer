@@ -77,6 +77,40 @@ implicit.Document {
     return mat;
   }
 
+  /**
+   * Adds a copy of a material under a new id. The copy is complete, its groups resolved,
+   * before it joins the list, so a failure leaves the document as it was.
+   */
+  async duplicateMaterial(id: number): Promise<Material> {
+    const src = this.getMaterial(id);
+    if (src === undefined) {
+      throw new Error(`There is no material with id ${id}`);
+    }
+    const graph = nstructjs.readJSON(nstructjs.writeJSON(src.graph), nodegraph.Graph) as nodegraph.Graph;
+    this.groups.wire(graph, GraphFamily.SHADER);
+    await graph.resolveGroups();
+
+    const mat = new Material(this.nextMaterialId, this.uniqueMaterialName(src.name));
+    mat.graph = graph;
+    this.nextMaterialId++;
+    this.materials.splice(this.materials.indexOf(src) + 1, 0, mat);
+    return mat;
+  }
+
+  /** `name`, or `name 2` and so on when that's taken. A number already on the end counts up. */
+  uniqueMaterialName(name: string): string {
+    const taken = new Set(this.materials.map((m) => m.name));
+    if (!taken.has(name)) {
+      return name;
+    }
+    const base = name.replace(/ \d+$/, "");
+    let n = 2;
+    while (taken.has(`${base} ${n}`)) {
+      n++;
+    }
+    return `${base} ${n}`;
+  }
+
   getMaterial(id: number): Material | undefined {
     return this.materials.find((m) => m.id === id);
   }
@@ -88,7 +122,7 @@ implicit.Document {
     }
     this.materials.splice(i, 1);
     if (this.activeMaterialId === id) {
-      this.activeMaterialId = this.materials[0]?.id ?? 0;
+      this.activeMaterialId = this.materials[Math.min(i, this.materials.length - 1)]?.id ?? 0;
     }
     return true;
   }

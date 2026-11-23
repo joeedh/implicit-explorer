@@ -1,0 +1,77 @@
+import { nodegraph } from "../../../pathux_core.js";
+import type { EmitContext, EmitOutputs } from "../../codegen/context.js";
+import { ColorSocket, ScalarSocket, SurfaceSocket } from "../../sockets.js";
+import { ShaderNode } from "./base.js";
+
+export class ShdPrincipled extends ShaderNode {
+  static override graphDef(): nodegraph.NodeDef {
+    return {
+      typeName: "ShdPrincipled",
+      uiName: "Principled Surface",
+      description: "A physically based surface: plastics, stone, metals and anything between",
+      inputs: {
+        baseColor: new ColorSocket("in", { uiName: "Base color", description: "The surface's color. For a metal, the color of its reflections" }, [0.8, 0.8, 0.8]),
+        roughness: new ScalarSocket("in", { uiName: "Roughness", description: "0 is a mirror, 1 is fully matte" }, 0.5),
+        metallic: new ScalarSocket("in", { uiName: "Metallic", description: "0 is a non-metal such as plastic, 1 is a metal" }, 0),
+        specular: new ScalarSocket(
+          "in",
+          { uiName: "Specular", description: "How much a non-metal reflects when seen head-on, from 0 to 1. 0.5 is 4%, which suits most materials" },
+          0.5
+        ),
+        emission: new ColorSocket("in", { uiName: "Emission", description: "The color of the light the surface gives off" }, [0, 0, 0]),
+        emissionStrength: new ScalarSocket("in", { uiName: "Emission strength", description: "Multiplies the emission color. Can be above 1" }, 1),
+      },
+      outputs: { surface: new SurfaceSocket("out", { uiName: "Surface", description: "The surface" }) },
+    };
+  }
+  override emit(ctx: EmitContext): EmitOutputs {
+    const bc = `clamp(${ctx.input("baseColor")}, vec3f(0.0), vec3f(1.0))`;
+    const r = `clamp(${ctx.input("roughness")}, 0.0, 1.0)`;
+    const m = `clamp(${ctx.input("metallic")}, 0.0, 1.0)`;
+    const s = `clamp(${ctx.input("specular")}, 0.0, 1.0)`;
+    const e = `max(${ctx.input("emission")}, vec3f(0.0)) * max(${ctx.input("emissionStrength")}, 0.0)`;
+    return { surface: ctx.temp(`Surface(${bc}, ${r}, ${m}, ${e}, ${s})`) };
+  }
+}
+nodegraph.registerNodeType(ShdPrincipled);
+
+export class ShdEmission extends ShaderNode {
+  static override graphDef(): nodegraph.NodeDef {
+    return {
+      typeName: "ShdEmission",
+      uiName: "Emission",
+      description: "A surface that only gives off light and reflects none",
+      inputs: {
+        color: new ColorSocket("in", { uiName: "Color", description: "The color of the light" }, [1, 1, 1]),
+        strength: new ScalarSocket("in", { uiName: "Strength", description: "Multiplies the color. Can be above 1" }, 1),
+      },
+      outputs: { surface: new SurfaceSocket("out", { uiName: "Surface", description: "The emitting surface" }) },
+    };
+  }
+  override emit(ctx: EmitContext): EmitOutputs {
+    const e = `max(${ctx.input("color")}, vec3f(0.0)) * max(${ctx.input("strength")}, 0.0)`;
+    return { surface: ctx.temp(`Surface(vec3f(0.0), 1.0, 0.0, ${e}, 0.0)`) };
+  }
+}
+nodegraph.registerNodeType(ShdEmission);
+
+export class ShdMixSurface extends ShaderNode {
+  static override graphDef(): nodegraph.NodeDef {
+    return {
+      typeName: "ShdMixSurface",
+      uiName: "Mix Surface",
+      description: "Blends two surfaces by blending each of their settings",
+      inputs: {
+        a: new SurfaceSocket("in", { uiName: "A", description: "The surface at factor 0" }),
+        b: new SurfaceSocket("in", { uiName: "B", description: "The surface at factor 1" }),
+        factor: new ScalarSocket("in", { uiName: "Factor", description: "0 gives A, 1 gives B, and values between blend them" }, 0.5),
+      },
+      outputs: { surface: new SurfaceSocket("out", { uiName: "Surface", description: "The blended surface" }) },
+    };
+  }
+  override emit(ctx: EmitContext): EmitOutputs {
+    const t = `clamp(${ctx.input("factor")}, 0.0, 1.0)`;
+    return { surface: ctx.temp(`surface_mix(${ctx.input("a")}, ${ctx.input("b")}, ${t})`) };
+  }
+}
+nodegraph.registerNodeType(ShdMixSurface);

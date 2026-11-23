@@ -29,12 +29,17 @@ export class ImpSetMaterial extends ImplicitNode {
       inputs: { shape: new SdfSocket("in", { uiName: "Shape", description: "The shape to give the material" }) },
       outputs: { shape: new SdfSocket("out", { uiName: "Shape", description: "The shape, with its material set" }) },
       props: {
-        material: new IntProperty(1).setUIName("Material").setDescription("Id of the material, as shown in the material list").setRange(0, 1 << 20),
+        material: new IntProperty(1).setUIName("Material").setDescription("The material's id. Pick it by name in the Node panel. 0 is the first material").setRange(0, 1 << 20),
       },
     };
   }
   override emit(ctx: EmitContext): EmitOutputs {
     const h = ctx.input("shape");
+    // the id is a live parameter, but a compile runs on every edit, so this stays current
+    const id = Math.max(0, Math.trunc(Number(ctx.read("material"))));
+    if (id !== 0 && !ctx.materialIds.has(id)) {
+      ctx.warn(`There is no material with id ${id}; the first material is used instead`);
+    }
     return { shape: ctx.temp(`SdfHit(${h}.d, u32(max(${ctx.param("material")}, 0.0)), ${ctx.p})`) };
   }
 }

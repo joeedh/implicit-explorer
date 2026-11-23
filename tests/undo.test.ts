@@ -1,73 +1,8 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import { DataAPI, DataPathSetOp, ToolStack, nodegraph } from "../src/pathux_core.js";
-import { Context, makeDerivedOverlay } from "../extern/path.ux/scripts/path-controller/controller/context.js";
-import { AppContext } from "../src/core/context.js";
-import { AddMaterialOp } from "../src/core/ops/material_ops.js";
-import { Document } from "../src/core/document/document.js";
+import { describe, expect, it } from "vitest";
+import { nodegraph } from "../src/pathux_core.js";
+import { AddMaterialOp, DuplicateMaterialOp, RemoveMaterialOp } from "../src/core/ops/material_ops.js";
 import { ImpSetMaterial, ImpSphere } from "../src/graph/nodes/index.js";
-
-/** The parts of AppState that tools reach through the context. */
-class FakeState {
-  document = Document.create();
-  api!: DataAPI;
-  toolstack!: ToolStack;
-
-  async replaceDocument(doc: Document) {
-    await doc.resolveGroups();
-    this.document = doc;
-  }
-}
-
-interface Env {
-  state: FakeState;
-  ctx: ContextLike;
-}
-
-type ContextLike = Parameters<ToolStack["execTool"]>[0];
-
-/** Wraps AppContext the way simple.AppState does, without a screen. */
-function makeEnv(): Env {
-  const state = new FakeState();
-  (globalThis as unknown as { window: { _appstate: FakeState } }).window._appstate = state;
-
-  const Derived = makeDerivedOverlay(AppContext as never) as unknown as new (s: FakeState) => object;
-  class Overlay extends Derived {
-    get api() {
-      return state.api;
-    }
-    get toolstack() {
-      return state.toolstack;
-    }
-    /** Graph views supply this; graph ops call it. */
-    get selectNodes() {
-      return () => {};
-    }
-  }
-  Context.register(Overlay as never);
-  class TestContext extends Context {
-    constructor(s: FakeState) {
-      super(s as never);
-      this.pushOverlay(new Overlay(s) as never);
-    }
-  }
-
-  const api = new DataAPI();
-  const root = api.mapStruct(TestContext as never, true);
-  AppContext.defineAPI(api, root);
-  api.setRoot(root);
-  state.api = api;
-  const ctx = new TestContext(state) as unknown as ContextLike;
-  state.toolstack = new ToolStack(ctx as never);
-  return { state, ctx };
-}
-
-async function setPath(env: Env, path: string, value: unknown) {
-  const op = DataPathSetOp.create(env.ctx as never, path, value as never, 1);
-  if (op === undefined || op === null) {
-    throw new Error(`no op for ${path}`);
-  }
-  await env.state.toolstack.execTool(env.ctx, op as never);
-}
+import { makeEnv, run, setPath, type FakeState } from "./tool_env.js";
 
 /** What the sequence below changes, read from the live document. */
 function summary(state: FakeState) {
@@ -79,10 +14,6 @@ function summary(state: FakeState) {
     material: set?.props.material.getValue(),
   };
 }
-
-beforeAll(() => {
-  (globalThis as unknown as { window: unknown }).window ??= globalThis;
-});
 
 describe("undo across snapshots", () => {
   it("undoes and redoes older edits against the live document", async () => {
@@ -96,7 +27,7 @@ describe("undo across snapshots", () => {
     const add = new nodegraph.AddNodeOp();
     add.inputs.graphPath.setValue("document.implicitGraph");
     add.inputs.nodeType.setValue("ImpSphere");
-    await state.toolstack.execTool(env.ctx, add as never);
+    await run(env, add);
     states.push(summary(state));
     expect(state.document.implicitGraph.nodes.filter((n) => n instanceof ImpSphere).length).toBe(2);
 
@@ -104,7 +35,7 @@ describe("undo across snapshots", () => {
     states.push(summary(state));
     await setPath(env, `document.implicitGraph.nodes[${JSON.stringify(set.id)}].props['material'].value`, 7);
     states.push(summary(state));
-    await state.toolstack.execTool(env.ctx, new AddMaterialOp() as never);
+    await run(env, new AddMaterialOp());
     states.push(summary(state));
 
     for (let i = states.length - 2; i >= 0; i--) {
@@ -115,5 +46,49 @@ describe("undo across snapshots", () => {
       await state.toolstack.redo();
       expect(summary(state), `after redoing to step ${i}`).toEqual(states[i]);
     }
+  });
+
+  it("renames the material it named, whichever is active when it's undone", async () => {
+    const env = makeEnv();
+    const { state } = env;
+    await run(env, new AddMaterialOp());
+    const names = () => state.document.materials.map((m) => m.name);
+    expect(names()).toEqual(["Default", "Material"]);
+    state.document.activeMaterialId = 1;
+    await setPath(env, "document.materials[1].name", "Renamed");
+    state.document.activeMaterialId = 2;
+    await state.toolstack.undo();
+    expect(names()).toEqual(["Default", "Material"]);
+    await state.toolstack.redo();
+    expect(names()).toEqual(["Renamed", "Material"]);
+  });
+
+  it("redoes onto the material the first run acted on", async () => {
+    const env = makeEnv();
+    const { state } = env;
+    await run(env, new AddMaterialOp());
+    await run(env, new AddMaterialOp());
+    const ids = () => state.document.materials.map((m) => m.id);
+    state.document.activeMaterialId = 2;
+    await run(env, new RemoveMaterialOp());
+    expect(ids()).toEqual([1, 3]);
+    await state.toolstack.undo();
+    state.document.activeMaterialId = 1;
+    await state.toolstack.redo();
+    expect(ids()).toEqual([1, 3]);
+
+    state.document.activeMaterialId = 3;
+    await run(env, new DuplicateMaterialOp());
+    expect(ids()).toEqual([1, 3, 4]);
+    await state.toolstack.undo();
+    state.document.activeMaterialId = 1;
+    await state.toolstack.redo();
+    expect(state.document.materials.map((m) => m.name)).toEqual(["Default", "Material 2", "Material 3"]);
+  });
+
+  it("refuses to remove the last material", async () => {
+    const env = makeEnv();
+    await expect(run(env, new RemoveMaterialOp())).rejects.toThrow("at least one material");
+    expect(env.state.document.materials.length).toBe(1);
   });
 });

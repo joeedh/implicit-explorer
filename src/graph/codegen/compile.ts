@@ -41,8 +41,10 @@ export interface CompiledScene {
   /** Length of the params buffer in vec4f. */
   paramCount: number;
   messages: NodeMessage[];
-  /** Node emissions summed over the inlined call tree; what compile time grows with. */
+  /** The shape's node emissions summed over the inlined call tree; what compile time grows with. */
   expandedSize: number;
+  /** The materials' node emissions, including any dropped for size. */
+  materialSize: number;
   /** True when the scene was over SIZE_LIMIT and the shape was replaced with an empty one. */
   refused: boolean;
   /** For each 1-based line of wgsl, the node that emitted it. */
@@ -51,7 +53,7 @@ export interface CompiledScene {
 
 export interface SceneInput {
   implicitGraph: Graph;
-  materials: readonly { id: number; graph: Graph }[];
+  materials: readonly { id: number; graph: Graph; name?: string }[];
   /** The material an unknown id shades with; defaults to the first. */
   defaultMaterialId?: number;
 }
@@ -135,8 +137,12 @@ class Compiler {
   private readonly building = new Set<Scope>();
   /** Domain scopes in creation order; callees are always created before they're finished. */
   readonly scopes: Scope[] = [];
+  /** Chunks asked for by EmitContext.helper. */
+  readonly helpers = new Map<string, string>();
   paramCount = 0;
   private counter = 0;
+
+  constructor(readonly materialIds: ReadonlySet<number>) {}
 
   message(node: Node | undefined, message: string, warning = false) {
     if (!this.messages.some((m) => m.node === node && m.message === message)) {
@@ -274,7 +280,10 @@ class Compiler {
       p: scope.p,
       si: "si",
       input: (name) => this.input(node, name, scope),
-      linked: (name) => (node.inputs[name]?.resolvedEdges().length ?? 0) > 0,
+      linked: (name) => {
+        const sock = node.inputs[name];
+        return sock !== undefined && sock.resolvedEdges().some((src) => src.dir === "out" || sock.defaultIsEditable);
+      },
       param: (key) => this.param(node, key),
       packed: (width, pack) => this.packed(node, width, pack),
       read: (key) => readNodeProp(node, key),
@@ -302,6 +311,11 @@ class Compiler {
       },
       uniqueName: (hint) => this.fresh(hint),
       line,
+      helper: (name, wgsl) => this.helpers.set(name, wgsl),
+      cost: (n) => {
+        scope.emissions += n;
+      },
+      materialIds: this.materialIds,
       error: (message) => this.message(node, message),
       warn: (message) => this.message(node, message, true),
     };
@@ -351,33 +365,60 @@ function expandedSize(scope: Scope, memo: Map<Scope, number>): number {
   return size;
 }
 
+interface MaterialScope {
+  scope: Scope;
+  label: string;
+  output: Node | undefined;
+}
+
+/** Replaces the largest materials with a plain one until the rest fit; returns the total before. */
+function limitMaterials(c: Compiler, materials: readonly MaterialScope[]): number {
+  const total = materials.reduce((sum, m) => sum + m.scope.emissions, 0);
+  let left = total;
+  for (const m of [...materials].sort((a, b) => b.scope.emissions - a.scope.emissions)) {
+    if (left <= SIZE_LIMIT) {
+      break;
+    }
+    const n = m.scope.emissions;
+    left -= n;
+    m.scope.lines.length = 0;
+    m.scope.result = "surface_default()";
+    // the node message only shows while this material is on screen, so the graph gets one too
+    const why = `too large to compile (${n} steps; all materials together are limited to ${SIZE_LIMIT}), so it's drawn plain gray`;
+    c.message(m.output, `This material is ${why}`);
+    c.message(undefined, `The ${m.label} is ${why}`);
+  }
+  if (left === total && total > SIZE_WARN) {
+    c.message(undefined, `The materials are large (${total} steps) and may take several seconds to compile`, true);
+  }
+  return total;
+}
+
 /**
  * Compiles the implicit graph and every material into one WGSL module fragment. It is
  * cheap enough to run whenever the renderer checks for changes: it rebinds the param slots
  * to the current Node objects, and the hash tells the renderer whether the code changed.
  */
 export function compileScene(input: SceneInput): CompiledScene {
-  const c = new Compiler();
+  const c = new Compiler(new Set(input.materials.map((m) => m.id)));
 
   warnUnresolved(c, input.implicitGraph);
   const root = new Scope("sdf_root", "fn sdf_root(p: vec3f) -> SdfHit", GraphFamily.IMPLICIT, "sdf");
   const out = findOutput(c, input.implicitGraph, GraphFamily.IMPLICIT, "implicit graph");
   root.result = out !== undefined ? c.emitNode(out, root).result : "sdf_empty(p)";
 
-  const materials: Scope[] = [];
+  const materials: MaterialScope[] = [];
   for (const m of input.materials) {
     warnUnresolved(c, m.graph);
     const scope = new Scope(`material_${m.id}`, `fn material_${m.id}(si: ShadeInput) -> Surface`, GraphFamily.SHADER, "surface");
-    const mout = findOutput(c, m.graph, GraphFamily.SHADER, `material ${m.id}`);
+    const label = m.name !== undefined ? `material "${m.name}"` : `material ${m.id}`;
+    const mout = findOutput(c, m.graph, GraphFamily.SHADER, label);
     scope.result = mout !== undefined ? c.emitNode(mout, scope).result : "surface_default()";
-    materials.push(scope);
+    materials.push({ scope, label, output: mout });
   }
 
-  const sizes = new Map<Scope, number>();
-  let size = expandedSize(root, sizes);
-  for (const m of materials) {
-    size += expandedSize(m, sizes);
-  }
+  const size = expandedSize(root, new Map());
+  const materialSize = limitMaterials(c, materials);
 
   let refused = false;
   let functions = [...c.scopes, root];
@@ -390,9 +431,12 @@ export function compileScene(input: SceneInput): CompiledScene {
   } else if (size > SIZE_WARN) {
     c.message(out, `This shape is large (${size} steps) and may take several seconds to compile`, true);
   }
-  functions.push(...materials);
+  functions.push(...materials.map((m) => m.scope));
 
-  const lines: Line[] = prelude()
+  // sorted, so the order nodes are visited in doesn't change the hash
+  const helpers = [...c.helpers].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, wgsl]) => wgsl);
+  const lines: Line[] = [prelude(), ...helpers]
+    .join("\n")
     .split("\n")
     .map((text) => ({ text, node: undefined }));
   for (const f of functions) {
@@ -422,6 +466,7 @@ export function compileScene(input: SceneInput): CompiledScene {
     paramCount: c.paramCount,
     messages: c.messages,
     expandedSize: size,
+    materialSize,
     refused,
     lineNodes: [undefined, ...lines.map((l) => l.node)],
   };

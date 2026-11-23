@@ -10,6 +10,6 @@ export { counterpart, readNodeProp } from "./readprop.js";
 export function compileDocument(doc: Document): CompiledScene {
   return compileScene({
     implicitGraph: doc.implicitGraph,
-    materials: doc.materials.map((m) => ({ id: m.id, graph: m.graph })),
+    materials: doc.materials.map((m) => ({ id: m.id, graph: m.graph, name: m.name })),
   });
 }

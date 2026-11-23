@@ -16,6 +16,8 @@ struct Surface {
   roughness: f32,
   metallic: f32,
   emission: vec3f,
+  // reflectance of a non-metal facing the viewer, as a fraction of 8%
+  specular: f32,
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
@@ -23,7 +25,17 @@ fn sdf_empty(p: vec3f) -> SdfHit {
 }
 
 fn surface_default() -> Surface {
-  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0));
+  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5);
+}
+
+fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
+  return Surface(
+    mix(a.base_color, b.base_color, t),
+    mix(a.roughness, b.roughness, t),
+    mix(a.metallic, b.metallic, t),
+    mix(a.emission, b.emission, t),
+    mix(a.specular, b.specular, t),
+  );
 }
 
 fn sdf_min(a: SdfHit, b: SdfHit) -> SdfHit {
@@ -170,7 +182,7 @@ fn sdf_root(p: vec3f) -> SdfHit {
 }
 
 fn material_1(si: ShadeInput) -> Surface {
-  let t41 = Surface(clamp(params[21].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[22].x, 0.0, 1.0), clamp(params[23].x, 0.0, 1.0), max(params[24].xyz, vec3f(0.0)));
+  let t41 = Surface(clamp(params[21].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[22].x, 0.0, 1.0), clamp(params[23].x, 0.0, 1.0), max(params[25].xyz, vec3f(0.0)) * max(params[26].x, 0.0), clamp(params[24].x, 0.0, 1.0));
   return t41;
 }
 

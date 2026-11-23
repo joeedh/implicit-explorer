@@ -1140,7 +1140,51 @@ inputs : array(abstract(pathux.NodeSocketBase));
 outputs : array(abstract(pathux.NodeSocketBase));
 VERSION : int;
 }
+graph.ShdEmission id=2146351675 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ShdMixSurface id=412410930 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
 graph.ShdGeometry id=113547453 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ShdColor id=1049756083 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.TexNoise id=1988739539 {
 id : string;
 label : optional(string);
 pos : vec2;

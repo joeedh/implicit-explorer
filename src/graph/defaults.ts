@@ -1,6 +1,6 @@
 import type { nodegraph } from "../pathux_core.js";
 import { ImpOutput, ImpSphere } from "./nodes/implicit/index.js";
-import { ShdOutput, ShdPrincipled } from "./nodes/shader.js";
+import { ShdOutput, ShdPrincipled } from "./nodes/shader/index.js";
 import "./nodes/index.js";
 
 /** What a new document's implicit graph starts with: a sphere wired to the output. */

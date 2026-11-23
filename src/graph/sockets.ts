@@ -19,6 +19,15 @@ export interface SocketOpts {
   uiName?: string;
   /** The tooltip. Every socket should have one. */
   description?: string;
+  /** For an input whose node supplies its own value while it's unlinked: hides the editor. */
+  noDefault?: boolean;
+}
+
+/** An output's default is never read, and some inputs' aren't; path.ux hides a read-only one. */
+function hideDefault(prop: FloatProperty | Vec3Property, dir: SocketDir, opts: SocketOpts) {
+  if (dir === "out" || opts.noDefault === true) {
+    prop.setFlag(PropFlags.READ_ONLY, true);
+  }
 }
 
 /**
@@ -57,6 +66,7 @@ export class ScalarSocket extends nodegraph.NodeSocketBase<"float", number, Floa
       .setUIName(opts.uiName ?? "")
       .setDescription(opts.description ?? "")
       .noUnits();
+    hideDefault(this.defaultProp, dir, opts);
   }
 }
 nodegraph.registerSocketType(ScalarSocket);
@@ -68,6 +78,7 @@ class Vec3SocketBase<T extends "vec3" | "color"> extends nodegraph.NodeSocketBas
       .setUIName(opts.uiName ?? "")
       .setDescription(opts.description ?? "")
       .noUnits();
+    hideDefault(this.defaultProp, dir, opts);
   }
 
   protected override canCoerceFrom(type: string): boolean {

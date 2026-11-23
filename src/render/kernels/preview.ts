@@ -82,7 +82,9 @@ fn shade(P: vec3f, N: vec3f, rd: vec3f, mat: u32, plocal: vec3f, shadow: f32, oc
   let base = clamp(s.base_color, vec3f(0.0), vec3f(1.0));
   let rough = clamp(s.roughness, 0.03, 1.0);
   let metal = clamp(s.metallic, 0.0, 1.0);
-  let f0 = mix(vec3f(0.04), base, metal);
+  let f0 = mix(vec3f(0.08 * clamp(s.specular, 0.0, 1.0)), base, metal);
+  // Schlick goes to 1 at grazing angles even for f0 = 0; below 2% the reflection fades out
+  let f90 = clamp(50.0 * max(f0.r, max(f0.g, f0.b)), 0.0, 1.0);
   let diffuse = base * (1.0 - metal);
 
   let n_l = max(dot(N, L), 0.0);
@@ -94,7 +96,7 @@ fn shade(P: vec3f, N: vec3f, rd: vec3f, mat: u32, plocal: vec3f, shadow: f32, oc
   let D = a2 / (PI * dn * dn);
   let k = (rough + 1.0) * (rough + 1.0) / 8.0;
   let G = (n_v / (n_v * (1.0 - k) + k)) * (n_l / (n_l * (1.0 - k) + k));
-  let F = f0 + (1.0 - f0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+  let F = f0 + (f90 - f0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
   let spec = D * G * F / (4.0 * n_v * max(n_l, 1e-4));
 
   let sh = shadow * shadow * (3.0 - 2.0 * shadow);

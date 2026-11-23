@@ -23,7 +23,10 @@ export interface EmitContext {
    */
   input(name: string): string;
 
-  /** Whether an input has a source; an unlinked one reads its default. */
+  /**
+   * Whether an input has a source; an unlinked one reads its default. An input whose default
+   * isn't editable doesn't count a group boundary's default as a source.
+   */
   linked(name: string): boolean;
 
   /** A numeric prop (by key) as a live parameter: f32, vec3f or vec4f WGSL. */
@@ -58,6 +61,21 @@ export interface EmitContext {
 
   /** Appends a statement to the current function. */
   line(stmt: string): void;
+
+  /**
+   * Adds a WGSL chunk (functions, constants) to the module, once however many nodes ask for
+   * it under the same name.
+   */
+  helper(name: string, wgsl: string): void;
+
+  /**
+   * Adds n emissions to the size estimate, for a node whose code costs more to compile than
+   * an ordinary one. A unit is about 1.7 ms (plan 0004).
+   */
+  cost(n: number): void;
+
+  /** The ids of the document's materials. */
+  readonly materialIds: ReadonlySet<number>;
 
   error(message: string): void;
   warn(message: string): void;
