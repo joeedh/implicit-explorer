@@ -138,6 +138,18 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** a `device.lost` with reason "unknown" right after a large
   dispatch. Keep probe experiments to short submits.
 
+### Undo stops working after undoing a snapshot op
+
+- **Symptom:** after undoing a tool built on `DocumentToolOp` (add or remove a material, an
+  expression's sockets), the undos before it run without errors but change nothing.
+- **Cause:** path.ux runs undo with a `LockedContext`, which keeps context values by
+  reference. Snapshot undo replaces the Document, so older ops edited the discarded one.
+- **Fix:** `AppContext` defines `document_save`/`document_load`, which path.ux calls instead
+  of keeping the reference. Any other context property that reaches into the Document needs
+  the same pair.
+- **How to spot it next time:** `tests/undo.test.ts` runs graph edits, datapath edits and a
+  snapshot op in one stack and checks every step back and forward.
+
 ## Inspecting generated shaders
 
 - `window._debug.compileDocument(_appstate.document)` returns the compiled scene: `wgsl`,

@@ -1,4 +1,4 @@
-import { ToolOp, StringProperty, IntProperty } from "../../pathux.js";
+import { ToolOp, StringProperty, IntProperty } from "../../pathux_core.js";
 import { DocumentToolOp } from "../undo.js";
 import type { AppToolContext } from "../context.js";
 

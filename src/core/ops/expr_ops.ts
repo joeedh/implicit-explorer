@@ -1,4 +1,4 @@
-import { ToolOp, StringProperty, nodegraph, type CanRunResult } from "../../pathux.js";
+import { ToolOp, StringProperty, nodegraph, type CanRunResult } from "../../pathux_core.js";
 import { ExprNodeBase, specProblem, type ExprInput } from "../../graph/nodes/expr_node.js";
 import type { WireType } from "../../graph/sockets.js";
 import { DocumentToolOp } from "../undo.js";

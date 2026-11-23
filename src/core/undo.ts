@@ -1,4 +1,4 @@
-import { ToolOp, type PropertySlots } from "../pathux.js";
+import { ToolOp, type PropertySlots } from "../pathux_core.js";
 import { restoreDocument, snapshotDocument } from "./file/snapshot.js";
 import type { AppToolContext } from "./context.js";
 
