@@ -28,6 +28,7 @@ export class RenderEditor extends simple.Editor implements CameraHost {
   headerRow: Container | undefined;
   private view: RenderView;
   private registered = false;
+  private stopListening: (() => void) | undefined;
   private resizeObserver: ResizeObserver | undefined;
   private statsBox: Container | undefined;
   private statusLabel: HTMLElement | undefined;
@@ -131,10 +132,7 @@ export class RenderEditor extends simple.Editor implements CameraHost {
 
     const header = this.headerRow;
     if (header !== undefined) {
-      const reset = header.button("Reset view", () => {
-        this.camera = new OrbitCamera();
-        this.cameraChanged();
-      });
+      const reset = header.button("Reset view", () => this.resetCamera());
       reset.description = "Put the camera back where a new file starts it";
       this.statusLabel = header.label("");
       this.statusLabel.style.marginLeft = "8px";
@@ -143,6 +141,11 @@ export class RenderEditor extends simple.Editor implements CameraHost {
     this.resizeObserver = new ResizeObserver((entries) => this.onCanvasResize(entries));
     this.resizeObserver.observe(this.canvas, { box: "device-pixel-content-box" });
 
+    this.stopListening = window._appstate.onOpened((e) => {
+      if (e.resetCameras) {
+        this.resetCamera();
+      }
+    });
     this.canvas.addEventListener("pointerdown", (e) => this.onPointerDown(e));
     // keeps Chromium from starting middle-click autoscroll
     this.canvas.addEventListener("mousedown", (e) => {
@@ -154,6 +157,11 @@ export class RenderEditor extends simple.Editor implements CameraHost {
     this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
     this.register();
+  }
+
+  private resetCamera() {
+    this.camera = new OrbitCamera();
+    this.cameraChanged();
   }
 
   private register() {
@@ -184,6 +192,7 @@ export class RenderEditor extends simple.Editor implements CameraHost {
 
   override remove() {
     this.unregister();
+    this.stopListening?.();
     this.resizeObserver?.disconnect();
     super.remove();
   }

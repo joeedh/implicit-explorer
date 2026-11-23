@@ -31,6 +31,8 @@ export async function start() {
   state.start({
     iconsheet,
     useNativeToolTips: false,
+    // the app has its own, see core/file/app_files.ts
+    registerSaveOpenOps: false,
     showPathsInToolTips: false,
   });
 

@@ -112,7 +112,8 @@ export abstract class GraphEditor extends NodeEditor {
 
     this.cleanup.push(
       state.addSettleSource(() => this.view.pendingResolve),
-      state.onGraphChanged(() => this.view.syncGraph())
+      state.onGraphChanged(() => this.view.syncGraph()),
+      state.onOpened(() => this.showAll())
     );
     this.syncBinding();
   }
@@ -137,6 +138,13 @@ export abstract class GraphEditor extends NodeEditor {
       // the frames size themselves after their first layout; frame again once they have
       requestAnimationFrame(() => requestAnimationFrame(() => this.frameAll()));
     }
+  }
+
+  /** For another document: its nodes may have the ids of the old one's selected ones. */
+  private showAll() {
+    this.view.selection.clear();
+    this.view.linkSelection.clear();
+    this.needsFrame = true;
   }
 
   /** Points the view at the current document's graph when the document or path changed. */

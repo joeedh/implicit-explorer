@@ -1,0 +1,17 @@
+/** A sample file that comes with the app, in samples/. */
+export interface Sample {
+  /** The file's name, without the extension. */
+  name: string;
+  title: string;
+  description: string;
+}
+
+export const SAMPLES: readonly Sample[] = [
+  { name: "blend", title: "Blend", description: "Smooth unions, intersections and subtractions" },
+  { name: "tower", title: "Tower", description: "Twist and bend" },
+  { name: "colonnade", title: "Colonnade", description: "One column, repeated" },
+  { name: "gyroid", title: "Gyroid", description: "A shell made by an expression" },
+  { name: "materials", title: "Materials", description: "Metals, noise and mixed surfaces" },
+  { name: "room", title: "Room", description: "Path traced light from a glowing ceiling" },
+  { name: "groups", title: "Groups", description: "One group, used three times with different settings" },
+];

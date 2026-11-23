@@ -1,6 +1,6 @@
 # Plan 0006: Polish (phase 7)
 
-Status: pressure-tested and revised (see the last section). In progress: step 1 is done.
+Status: pressure-tested and revised (see the last section). In progress: steps 1 and 2 are done.
 
 ## Goal
 
@@ -184,7 +184,7 @@ views, the denoiser.
 ## Order
 
 1. Moving preview fixes (done)
-2. Files and the menu bar
+2. Files and the menu bar (done)
 3. Samples and their smoke test
 4. Docs
 5. Performance pass
@@ -244,5 +244,19 @@ A fresh agent attacked the draft, in the code and in the running app.
 
 ### Not verified
 
-- `cancel` with `nwsaveas`, and NW.js's `close` event. Both need the real window and are tested in
-  step 2.
+- `cancel` with `nwsaveas`. It needs the native dialog, which can't be driven over CDP.
+- NW.js's `close` event was tested in step 2 and works.
+
+## Results
+
+### Step 2: files and the menu bar
+
+- **Tests:** `tests/file_io.test.ts` and `tests/nw_files.test.ts`, and app scripts with real keys
+  and clicks, where the native dialogs were replaced.
+- **Found on the way:** undo keys did nothing after a file was opened, since a loaded screen isn't
+  an `AppScreen`. White scrollbars and a tooltip by itself had similar causes. See
+  `docs/debugging.md`.
+- **Differs from the plan:** with several menu bars, all are dropped and one is made, because
+  removing the extra ones left a gap. The menu bar shows no notes, which pushed the menus aside.
+- **Not done:** flushing an open group definition before a save. An edit inside one can make the
+  document look unsaved again when the definition is left.

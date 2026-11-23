@@ -36,6 +36,9 @@ before changing codegen, rendering, the file format or undo.
   holds the file format, undo snapshots and the unknown-class placeholder.
   `src/core/undo.ts` has `DocumentToolOp`, the snapshot-undo base for tools that edit
   the Document.
+- `src/core/file/file_io.ts` has New, Open and Save, headless. They are plain functions and not
+  ToolOps on purpose (`docs/plans/0006-polish.md`). `app_files.ts` connects them to the dialogs,
+  keys and window; `src/core/menus.ts` has the menu bar.
 - Struct names (`implicit.*`) are permanent once a file has been saved.
   `tests/golden/schema.txt` catches renames; regenerate it with `UPDATE_GOLDEN=1 pnpm test`
   only for intentional, migration-safe changes.

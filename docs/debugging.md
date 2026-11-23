@@ -241,3 +241,24 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   denoised one and the evaluations per sample. Compare variants in rotating order, with a
   control, since other programs share the GPU.
 - Run one GPU job at a time, and keep submits under 150 ms. The GPU process has crashed with two.
+
+### Keys, colors or tooltips are wrong only after opening a file
+
+- **Symptom:** Ctrl+Z does nothing, scrollbars are white, or a tooltip shows by itself over the
+  File menu. A new document is fine.
+- **Cause:** three things about screens read from a file. `AppScreen` has no STRUCT of its own, so
+  they come back as path.ux's plain `Screen`, without our keymap. Reading one detaches its
+  `globalCSS` element. And any new screen takes the mouse to be at 0, 0 until it moves.
+- **Fix:** `AppState.installScreen` sets the keymap, puts `globalCSS` back and carries the mouse
+  position over.
+- **How to spot it next time:** `_appstate.screen.tagName` is `PATHUX-SCREEN-X` after a load and
+  `IMPLICIT-SCREEN-X` before. Test screen features on both.
+
+### A check that can't fail
+
+- **Symptom:** a test script reports success while a screenshot shows the problem.
+- **Cause:** seen several times in one session: a tag name that was guessed (a count of 0 looks
+  like a pass), `|| true` left in, a baseline that failed for another reason, and a value edit
+  meant to force a shader build (values live in the params buffer and don't).
+- **How to spot it next time:** make the check fail once on purpose, run deliberate-bug comparisons
+  on the unmodified code too, and look at the screenshots.
