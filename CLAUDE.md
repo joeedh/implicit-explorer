@@ -25,8 +25,9 @@ See `docs/setup.md` for first-time setup (submodule, path.ux install).
 
 ## Architecture
 
-The design and its rationale are in `docs/plans/0001-initial-architecture.md`. Read it
-before changing codegen, rendering, the file format or undo.
+`docs/architecture.md` describes the code as it is now. The design and its rationale are in
+`docs/plans/0001-initial-architecture.md`. Read it before changing codegen, rendering, the file
+format or undo.
 
 - `extern/path.ux` is a git submodule. Import it only through `src/pathux.ts`, the full
   barrel, which needs a DOM, or `src/pathux_core.ts`, the headless subset: data API, tool
@@ -82,6 +83,8 @@ before changing codegen, rendering, the file format or undo.
   The design is in `docs/plans/0002-graphs-and-codegen.md`.
 - `src/editors/graph_editor/` is the shared base of the two node editors, plus
   `FamilyDelegate`, which keeps each graph to its family.
+- After changing a node's sockets, settings or tooltips, regenerate `docs/node-reference.md` with
+  `UPDATE_GOLDEN=1 npx vitest run tests/node_reference.test.ts`. Keep `docs/user-guide.md` current.
 - Codegen goldens live in `tests/golden/wgsl/`. Regenerate them with
   `UPDATE_GOLDEN=1 pnpm test`, then check them on the GPU with
   `node tools/validate_wgsl.mjs` while the app is running.

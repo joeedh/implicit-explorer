@@ -1,6 +1,6 @@
 # Plan 0006: Polish (phase 7)
 
-Status: pressure-tested and revised (see the last section). In progress: steps 1 to 3 are done.
+Status: pressure-tested and revised (see the last section). In progress: steps 1 to 4 are done.
 
 ## Goal
 
@@ -186,7 +186,7 @@ views, the denoiser.
 1. Moving preview fixes (done)
 2. Files and the menu bar (done)
 3. Samples and their smoke test (done)
-4. Docs
+4. Docs (done)
 5. Performance pass
 6. Upstream hooks (branch only, until approved)
 
@@ -276,3 +276,13 @@ A fresh agent attacked the draft, in the code and in the running app.
 - In `room`, the preview is nearly black, because only the path tracer sees the ceiling's light.
   The sample opens in Path Trace mode.
 - Opening one doesn't mark the document as changed.
+
+### Step 4: docs
+
+- `docs/user-guide.md`, `docs/architecture.md` and `readme.md`.
+- **Differs from the plan:** the node reference is its own file, `docs/node-reference.md`, with every
+  input, setting and default. `src/graph/node_reference.ts` writes it, and
+  `tests/node_reference.test.ts` fails when it's out of date or a tooltip is missing.
+- `tests/docs.test.ts` checks the links, the sample and function lists, the example script, and the
+  files that `CLAUDE.md` and the architecture page name.
+- The path.ux fix for vector inputs is PR #22.

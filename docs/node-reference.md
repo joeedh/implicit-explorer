@@ -1,0 +1,379 @@
+# Node reference
+
+Generated from the node classes. Don't edit it; run `UPDATE_GOLDEN=1 npx vitest run tests/node_reference.test.ts`.
+
+## Implicit nodes
+
+These build the shape, in the Implicit Graph editor.
+
+### Sphere
+
+A sphere centered on the origin. Move it with a Transform node.
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Radius | number | 1 | Distance from the center to the surface |
+
+Output: Shape (shape).
+
+### Box
+
+A box centered on the origin, with optionally rounded edges
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Half size | vector | 1, 1, 1 | Distance from the center to each face, per axis |
+| Rounding | number | 0 | Radius of the rounded edges; 0 gives sharp edges |
+
+Output: Shape (shape).
+
+### Torus
+
+A ring lying in the XZ plane, centered on the origin
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Ring radius | number | 1 | Distance from the center to the middle of the tube |
+| Tube radius | number | 0.25 | Radius of the tube |
+
+Output: Shape (shape).
+
+### Cylinder
+
+An upright cylinder along the Y axis, centered on the origin, with optionally rounded edges
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Radius | number | 0.5 | Radius of the cylinder |
+| Half height | number | 1 | Distance from the center to each flat end |
+| Rounding | number | 0 | Radius of the rounded edges; 0 gives sharp edges |
+
+Output: Shape (shape).
+
+### Capsule
+
+A cylinder with round ends, along the Y axis and centered on the origin
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Half height | number | 0.5 | Distance from the center to the middle of each round end |
+| Radius | number | 0.5 | Radius of the capsule |
+
+Output: Shape (shape).
+
+### Plane
+
+An endless flat ground: everything below the plane is solid
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Up | vector | 0, 1, 0 | The direction the plane faces. A zero vector faces +Y |
+| Offset | number | 0 | How far the plane sits from the origin, along Up |
+
+Output: Shape (shape).
+
+### Union
+
+Combines two shapes into one
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| A | shape |  | First shape |
+| B | shape |  | Second shape |
+
+Output: Shape (shape).
+
+### Intersect
+
+Keeps only the part where two shapes overlap
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| A | shape |  | First shape |
+| B | shape |  | Second shape |
+
+Output: Shape (shape).
+
+### Subtract
+
+Cuts shape B out of shape A. The cut faces take B's material
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| A | shape |  | The shape to cut into |
+| B | shape |  | The shape to cut away |
+
+Output: Shape (shape).
+
+### Smooth Union
+
+Combines two shapes, blending them together where they meet
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| A | shape |  | First shape |
+| B | shape |  | Second shape |
+| Blend | number | 0.25 | Size of the rounded region where the shapes meet |
+
+Output: Shape (shape).
+
+### Smooth Intersect
+
+Keeps the part where two shapes overlap, with rounded edges where their surfaces cross
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| A | shape |  | First shape |
+| B | shape |  | Second shape |
+| Blend | number | 0.25 | Size of the rounded region where the shapes meet |
+
+Output: Shape (shape).
+
+### Smooth Subtract
+
+Cuts shape B out of shape A, rounding the edges of the cut
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| A | shape |  | The shape to cut into |
+| B | shape |  | The shape to cut away |
+| Blend | number | 0.25 | Size of the rounded region where the shapes meet |
+
+Output: Shape (shape).
+
+### Transform
+
+Moves, rotates and scales a shape
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Shape | shape |  | The shape to transform |
+| Translate | vector | 0, 0, 0 | Where the shape's origin moves to |
+| Rotate | setting | 0, 0, 0 | Rotation in degrees about X, then Y, then Z |
+| Scale | setting | 1, 1, 1 | Scale per axis. Unequal scales make the distance an underestimate, which slows rendering |
+
+Output: Shape (shape).
+
+### Repeat
+
+Repeats a shape on a grid. Each copy should fit inside its own cell, or copies get cut off
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Shape | shape |  | The shape to repeat; the copy at the origin is the original |
+| Spacing | setting | 2, 0, 2 | Distance between copies along each axis. 0 doesn't repeat along that axis |
+| Copies each side | setting | 0, 0, 0 | How many copies on each side of the original, per axis. 0 repeats without end |
+| Check neighbors | setting | on | Also look at the neighboring cells, which gives correct results for shapes that aren't centered in their cell. Costs up to 8 evaluations of the shape; turn it off only for shapes centered in their cell |
+
+Output: Shape (shape).
+
+### Twist
+
+Twists a shape around the Y axis. Strong twists slow rendering down
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Shape | shape |  | The shape to twist |
+| Degrees per unit | number | 45 | How far the shape turns for each unit along Y |
+| Reach | setting | 3 | How far the shape extends from the Y axis. Smaller renders faster away from the shape; too small cuts parts of the shape off |
+
+Output: Shape (shape).
+
+### Bend
+
+Bends a shape along the X axis, curling it in the XY plane. Strong bends slow rendering down
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Shape | shape |  | The shape to bend |
+| Degrees per unit | number | 20 | How far the shape curls for each unit along X |
+| Reach | setting | 3 | How far the shape extends from the Z axis. Smaller renders faster away from the shape; too small cuts parts of the shape off |
+
+Output: Shape (shape).
+
+### Output
+
+The shape the renderer draws. The implicit graph uses one Output node.
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Shape | shape |  | The final shape |
+
+### Set Material
+
+Gives a shape a material. Texture coordinates for the material are taken in this node's space.
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Shape | shape |  | The shape to give the material |
+| Material | setting | 1 | The material's id. Pick it by name in the Node panel. 0 is the first material |
+
+Output: Shape (shape).
+
+### Position
+
+The point being evaluated, in the space of the nodes downstream of it
+
+Output: Position (vector).
+
+### Displace
+
+Pushes a shape's surface in or out by an amount, usually computed by an Expression from Position. Positive amounts shrink the shape, negative ones grow it
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Shape | shape |  | The shape to displace |
+| Amount | number | 0 | How far to move the surface at this point |
+| Steepness | setting | 1 | The most the amount changes per unit of distance. Too low a value makes holes and speckles; too high a value only slows rendering. An Expression's Lipschitz setting is a good value |
+
+Output: Shape (shape).
+
+### Expression
+
+A shape or value written as code. The point is p; a shape input s is evaluated with s(point).
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Script | setting | `length(p) - 1.0` | The expression. Write lets such as `let q = p * 2.0;`, then the result. Inputs are read by name |
+| Distance scale | setting | 1 | How much faster than 1 the result can change per unit of distance. Raise it if the shape renders with holes or flicker |
+
+Output: Result (shape).
+
+## Shader nodes
+
+These build a material, in the Shader Graph editor.
+
+### Material Output
+
+The surface this material shades with. Each material uses one Material Output node.
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Surface | surface |  | The final surface |
+
+### Principled Surface
+
+A physically based surface: plastics, stone, metals and anything between
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Base color | color | 0.8, 0.8, 0.8 | The surface's color. For a metal, the color of its reflections |
+| Roughness | number | 0.5 | 0 is a mirror, 1 is fully matte |
+| Metallic | number | 0 | 0 is a non-metal such as plastic, 1 is a metal |
+| Specular | number | 0.5 | How much a non-metal reflects when seen head-on, from 0 to 1. 0.5 is 4%, which suits most materials |
+| Emission | color | 0, 0, 0 | The color of the light the surface gives off |
+| Emission strength | number | 1 | Multiplies the emission color. Can be above 1 |
+
+Output: Surface (surface).
+
+### Emission
+
+A surface that only gives off light and reflects none
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Color | color | 1, 1, 1 | The color of the light |
+| Strength | number | 1 | Multiplies the color. Can be above 1 |
+
+Output: Surface (surface).
+
+### Mix Surface
+
+Blends two surfaces by blending each of their settings
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| A | surface |  | The surface at factor 0 |
+| B | surface |  | The surface at factor 1 |
+| Factor | number | 0.5 | 0 gives A, 1 gives B, and values between blend them |
+
+Output: Surface (surface).
+
+### Geometry
+
+Where the surface is being shaded, and which way it faces
+
+Outputs: Position (vector), Local position (vector), Normal (vector), View (vector).
+
+### Color
+
+A color you set, for feeding several inputs at once
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Color | setting | 0.8, 0.8, 0.8 | The color this node outputs |
+
+Output: Color (color).
+
+### Noise
+
+A random texture that varies smoothly in space, from 0 to 1
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Vector | vector |  | Where to sample the noise. Unlinked, it's the local position, so the texture moves with a shape whose Set Material comes before its Transform |
+| Scale | number | 5 | How many features fit in one unit of distance |
+| Detail | number | 2 | How many layers of finer noise to add, from 1 to 8 |
+| Roughness | number | 0.5 | How strong each finer layer is next to the one before, from 0 to 1 |
+| Lacunarity | number | 2 | How much finer each layer is than the one before, from 1 to 8 |
+| Kind | setting: Gradient, Value | Gradient | Gradient noise looks more natural; Value noise is blockier, with stronger contrast |
+
+Output: Value (number).
+
+### Expression
+
+A value written as code. Shading inputs are P, Plocal, N and V.
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Script | setting | `N * 0.5 + 0.5` | The expression. Write lets such as `let q = p * 2.0;`, then the result. Inputs are read by name |
+
+Output: Result (color).
+
+## Nodes in both graphs
+
+Numbers and vectors, the same in either graph.
+
+### Value
+
+A number you set, for feeding several inputs at once
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Value | setting | 1 | The number this node outputs |
+
+Output: Value (number).
+
+### Math
+
+Combines two numbers
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| A | number | 0 | First number |
+| B | number | 0 | Second number |
+| Operation | setting: Add, Subtract, Multiply, Divide, Power, Minimum, Maximum, Modulo | Add | How A and B combine. Divide by zero gives a very large number; Modulo is floored, so it is never negative for a positive B |
+
+Output: Value (number).
+
+### Combine XYZ
+
+Builds a vector from three numbers
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| X | number | 0 | The X component |
+| Y | number | 0 | The Y component |
+| Z | number | 0 | The Z component |
+
+Output: Vector (vector).
+
+### Separate XYZ
+
+Splits a vector into its three components
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Vector | vector | 0, 0, 0 | The vector to split |
+
+Outputs: X (number), Y (number), Z (number).

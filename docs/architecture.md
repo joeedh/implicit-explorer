@@ -1,0 +1,103 @@
+# Architecture
+
+How the code is organized now. The plans in `docs/plans/` are the record of why, and of what was
+tried. `CLAUDE.md` has the rules and the commands.
+
+## Overview
+
+```
+Document (graphs, materials, groups, settings)
+   |  compileDocument()            src/graph/codegen
+   v
+CompiledScene (WGSL, parameter slots, messages)
+   |  Scene, PipelineCache         src/render
+   v
+pipelines + parameter buffer
+   |  Renderer -> View per canvas
+   v
+tiled dispatches -> accumulation -> denoise -> display
+```
+
+- An edit changes the Document. The next frame compiles it again, which takes a few milliseconds.
+- If the generated code is the same, only the parameter buffer is rewritten. Values are parameters,
+  so dragging a slider doesn't build shaders.
+- If it differs, pipelines are built in the background and the old ones keep rendering.
+
+## Layers
+
+| Directory | What's in it | Needs a DOM |
+|---|---|---|
+| `src/core/document/` | the saved model | no |
+| `src/core/file/` | file format, undo snapshots, New, Open and Save, the modal dialog | partly |
+| `src/core/` | `AppState`, context, screen, menus, undo base class, tools | partly |
+| `src/graph/` | sockets, node classes, expression language, codegen | no |
+| `src/render/` | renderer, views, scheduling, kernels, denoiser | no, but needs a GPU |
+| `src/editors/` | the three editors | yes |
+| `src/samples/` | the sample list; builders for `samples/*.implicit` that the app doesn't bundle | no |
+| `src/theme/` | the path.ux theme and icons | yes |
+| `extern/path.ux` | UI library, data API, tools, node graph model and editor (submodule) | partly |
+
+Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works without a DOM.
+
+## The document
+
+- `Document` holds the implicit graph, the materials (each with a shader graph), the groups, and the
+  render settings. It's one block in the file and one snapshot in undo.
+- The window's layout, the cameras and the graph views' pan and zoom are the file's other block.
+  They aren't undone.
+- A class name in a file that no longer exists becomes a placeholder (`unknown_class.ts`,
+  `src/graph/missing.ts`), so the file still opens and keeps the data.
+
+## Undo
+
+- Graph edits use path.ux's own graph tools.
+- Tools that change more than one graph or the material list are `DocumentToolOp`s, which keep a
+  snapshot of the whole document.
+- `AppState.undo` and `redo` wait for pending group work first.
+- File operations are not tools. They wait until nothing is pending (`AppState.quiet`), block input
+  with a modal dialog, and swap the document without waiting in between.
+
+## Codegen
+
+- Each node class has `emit(ctx)`, which returns WGSL expressions for its outputs. `EmitContext`
+  hands out temporaries, parameters and child evaluations.
+- A node that evaluates its child at another point (`ctx.sdfAt`) gives that child a WGSL function of
+  its own. Everything else is inlined.
+- Codegen walks the expanded graph, so each group instance is compiled separately, and reads values
+  through to the group's definition.
+- Every distance must be 1-Lipschitz. A node that has to scale its distance down to get there calls
+  `ctx.scalesDistance()` and keeps the unscaled one as `SdfHit.near`.
+- `CompiledScene.hash` covers the code but not the values or positions.
+
+## Rendering
+
+- `Renderer` owns the frame loop. It sleeps when every view is done and wakes on input or a kick.
+- `View` renders one canvas. It has two stages: a low stage at reduced resolution while things
+  change, and a full stage that accumulates samples.
+- Work is split into tiles so that no dispatch is long enough to freeze the desktop.
+  `schedule_model.ts` estimates the cost per pixel from GPU timestamps and picks the tile and scale.
+- `Warmup` measures the preview kernel out of sight before a path traced view moves with it.
+- `pipeline_cache.ts` builds kernels per scene and reports their state.
+- The denoiser is an edge-avoiding filter guided by normals, depth and albedo, run once at the end.
+
+## Files on disk
+
+- `FileIO` (`file_io.ts`) is the logic and has no DOM: what's open, what's dirty, and which
+  questions to ask. `app_files.ts` gives it the real dialogs, keys and window.
+- "Dirty" compares the document's bytes with those at the last save.
+- Saving writes a temporary file and renames it over the old one.
+
+## Tests and tools
+
+| What | Checks |
+|---|---|
+| `pnpm test` | everything without a GPU, including the renderer on a fake one (`tests/render_sim.test.ts`) |
+| `tests/golden/` | schema, generated WGSL and the Lipschitz scenes; `UPDATE_GOLDEN=1` rewrites them |
+| `tests/fixtures/` | old files; never regenerated |
+| `node tools/validate_wgsl.mjs` | the generated WGSL compiles on the GPU |
+| `node tools/lipschitz_check.mjs` | every node's distance is safe |
+| `node tools/noise_check.mjs` | the noise functions |
+| `node tools/path_check.mjs` | the path tracer, reflection model and denoiser |
+| `node tools/smoke_samples.mjs` | every sample renders in both modes |
+
+The `tools/` checks need the app running.
