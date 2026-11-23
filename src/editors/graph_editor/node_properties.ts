@@ -1,9 +1,11 @@
-import { nodegraph, type Container } from "../../pathux.js";
+import { EnumProperty, nodegraph, type Container } from "../../pathux.js";
+import { materialLabels } from "../../core/document/material.js";
+import { ImpSetMaterial } from "../../graph/nodes/implicit/index.js";
 import { ExprSetSpecOp, type ExprSpec } from "../../core/ops/expr_ops.js";
 import type { AppToolContext } from "../../core/context.js";
 import { EXPR_TYPES, ExprNodeBase, specProblem, type ExprInput } from "../../graph/nodes/expr_node.js";
 import type { WireType } from "../../graph/sockets.js";
-import type { NodeMessage } from "../../graph/codegen/index.js";
+import { readNodeProp, type NodeMessage } from "../../graph/codegen/index.js";
 
 export interface NodePropertiesArgs {
   graph: nodegraph.Graph | undefined;
@@ -26,6 +28,14 @@ const TYPE_LABELS: Record<WireType, string> = {
 
 function typeEnum(types: readonly WireType[]): Record<string, string> {
   return Object.fromEntries(types.map((t) => [TYPE_LABELS[t], t]));
+}
+
+/** What buildNodeProperties shows besides the node itself; the panel is rebuilt when it changes. */
+export function nodePropertiesKey(node: nodegraph.Node): string {
+  if (node instanceof ImpSetMaterial) {
+    return JSON.stringify([readNodeProp(node, "material"), window._appstate.document.materials.map((m) => [m.id, m.name])]);
+  }
+  return node instanceof ExprNodeBase ? JSON.stringify([node.inputSpec, node.outputType]) : "";
 }
 
 /** Fills the node panel for the selection: the node's settings, and an expression's sockets. */
@@ -61,6 +71,10 @@ export function buildNodeProperties(panel: Container, args: NodePropertiesArgs) 
     if (node instanceof ExprNodeBase && k === "script") {
       continue;
     }
+    if (node instanceof ImpSetMaterial && k === "material") {
+      buildMaterialPicker(panel, node, path);
+      continue;
+    }
     panel.prop(path);
   }
 
@@ -68,6 +82,32 @@ export function buildNodeProperties(panel: Container, args: NodePropertiesArgs) 
     buildScript(panel, `${base}['script'].value`);
     buildSpecEditor(panel, node, graphPath, args.editable);
   }
+}
+
+/** Set Material's id, picked by name. The panel is rebuilt when the names or the id change. */
+function buildMaterialPicker(panel: Container, node: ImpSetMaterial, path: string) {
+  const labels = new Map([[0, "First material"], ...materialLabels(window._appstate.document.materials)]);
+  const current = Math.max(0, Math.trunc(Number(readNodeProp(node, "material"))));
+  if (!labels.has(current)) {
+    labels.set(current, `Missing (${current})`);
+  }
+
+  // keyed by id with explicit labels: path.ux would rewrite names used as enum keys
+  const items = new EnumProperty(current, Object.fromEntries([...labels.keys()].map((id) => [`m${id}`, id])));
+  for (const [id, label] of labels) {
+    items.ui_value_names[`m${id}`] = label;
+  }
+  const box = panel.listenum(undefined, {
+    name: "Material",
+    enumDef: items,
+    defaultval: current,
+    callback: (id) => {
+      if (Number(id) !== current) {
+        void panel.setPathValueUndo(panel.ctx, path, Number(id));
+      }
+    },
+  });
+  box.description = "The material this node gives its shape";
 }
 
 function buildScript(panel: Container, path: string) {

@@ -227,3 +227,33 @@ A fresh agent tried to falsify the first draft, with headless tests and small GP
 
 - The compile-time table and the run-time cost of noise. Behavior on other GPUs. The UI in
   the app.
+
+## Results (2026-11-22)
+
+All of the plan is built, in the branch `phase5-shading`.
+
+- **Tests:** `tests/materials.test.ts` covers the nodes, the size limits, material copies and
+  loading older Principled nodes. `tests/undo.test.ts` covers redo onto the first run's
+  material and renaming by id. One bug found by them: `setFlag`'s second argument combines
+  flags and isn't an on/off switch, so every input became read-only at first.
+- **Noise:** `tools/noise_check.mjs` passes on the GPU for both kinds.
+  - The contrast of gradient noise is 1.6, with 0.03% of samples outside 0..1 before the clamp.
+  - Broken variants (a changed corner hash, a shifted fraction, linear weights, no gain or
+    position clamp) all fail it. Removing the lacunarity clamp doesn't, because the position
+    clamp covers it.
+  - The continuity threshold had to come down to 5 units per unit of distance. At 20, a
+    shifted fraction passed.
+- **Compile time:** the two-noise golden takes 83 ms and the similar small modules 10 to 28,
+  so very roughly 30 ms per call, near the estimate of 28. One run, not repeated.
+- **Run time:** three noise spheres cost 15 to 31 ms per megapixel at any detail from 1 to 8,
+  against 16 to 24 without noise. Any difference is below the scatter of the measurement.
+- **In the app:** the Materials panel (add, duplicate, remove, select, rename, undo and redo),
+  the header picker, the Set Material dropdown, the missing-material warning and Ctrl+Z all
+  work with real mouse and keyboard input.
+  - Two shader editors open at once stay in sync.
+  - Value edits, and Set Material's id, don't rebuild the pipeline. The noise kind does.
+  - Materials named `constructor` and `a_b & <c>` show and pick correctly.
+- **Not checked in the app:** the size limits (only by unit tests), and the compile time of a
+  large graph with many noise calls.
+- **Seen, not changed:** ambient occlusion goes solid black where a sphere touches a plane. The
+  occlusion code is phase 4's.

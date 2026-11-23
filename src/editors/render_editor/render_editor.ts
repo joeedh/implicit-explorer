@@ -256,7 +256,7 @@ export class RenderEditor extends simple.Editor implements CameraHost {
       v.stage === "full" ? `Samples: ${v.samples} of ${v.target}` : `Interactive, 1/${v.scale} resolution`,
       `GPU time per frame: ${v.lastFrameMs.toFixed(2)} ms`,
       `Cost: ${v.est.msPerMpx !== undefined ? v.est.msPerMpx.toFixed(1) + " ms per megapixel" : "measuring"}`,
-      `Shape size: ${stats.expandedSize} steps`,
+      `Shape size: ${stats.expandedSize} steps; materials: ${stats.materialSize}`,
       `Codegen: ${stats.compileMs.toFixed(2)} ms; shader build: ${(stats.buildMs / 1000).toFixed(2)} s`,
       `Adapter: ${getRenderer().gpuInfo?.adapter ?? "starting"}`,
     ];

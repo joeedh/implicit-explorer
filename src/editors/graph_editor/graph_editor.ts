@@ -23,7 +23,7 @@ import { AppNode, familyAllows, nodeFamilyOf } from "../../graph/base.js";
 import "../../graph/nodes/index.js";
 import "../../core/ops/expr_ops.js";
 import { FamilyDelegate } from "./family_delegate.js";
-import { buildNodeProperties } from "./node_properties.js";
+import { buildNodeProperties, nodePropertiesKey } from "./node_properties.js";
 import { messagesForLevel, syncBadges, type LevelMessages } from "./node_badges.js";
 import { getRenderer } from "../../render/renderer.js";
 import { UI_FACE, themeVars } from "../../theme/theme.js";
@@ -340,7 +340,7 @@ export abstract class GraphEditor extends NodeEditor {
     const graph = this.view.currentGraph;
     const ids = [...this.view.selection];
     const node = ids.length === 1 ? graph?.nodeIdMap.get(ids[0]) : undefined;
-    const sig = node !== undefined ? `${(node as { inputSpec?: unknown }).inputSpec !== undefined ? JSON.stringify((node as unknown as { inputSpec: unknown; outputType: unknown }).inputSpec) + (node as unknown as { outputType: string }).outputType : ""}` : "";
+    const sig = node !== undefined ? nodePropertiesKey(node) : "";
     const messages = node !== undefined ? (this.level.byNode.get(node.id) ?? []) : [];
     const key = `${this.view.currentGraphPath}|${ids.join(",")}|${sig}|${graph === undefined}|${messages.map((m) => m.message).join("|")}`;
     if (key === this.propsKey) {

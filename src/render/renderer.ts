@@ -24,6 +24,7 @@ export interface RenderStats {
   compileMs: number;
   buildMs: number;
   expandedSize: number;
+  materialSize: number;
   inFlight: number;
   views: { stage: string; scale: number; samples: number; target: number; frameMs: number; msPerMpx: number | undefined }[];
 }
@@ -103,6 +104,7 @@ export class Renderer {
       compileMs: this.scene.compileMs,
       buildMs: this.scene.lastBuildMs,
       expandedSize: this.scene.scene?.expandedSize ?? 0,
+      materialSize: this.scene.scene?.materialSize ?? 0,
       inFlight: this.inFlight,
       views: [...this.views].map((v) => ({
         stage: v.stage,

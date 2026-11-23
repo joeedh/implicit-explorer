@@ -165,6 +165,13 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   `medianMs` adds 30 frames, so about 500 ms of it is waiting at 60 Hz. The machine's speed
   can double between runs a few minutes apart, so only compare builds by alternating them.
 
+## Scripting the app over CDP
+
+- The renderer recompiles only after input events and kicks, so a change made from a script
+  shows nothing, including its warnings, until `_debug.kickRender()`.
+- A script that sends synthetic pointer events and a `click` can press a path.ux button
+  twice. Use `Input.dispatchMouseEvent` to test what a click does.
+
 ## Inspecting the renderer
 
 - `_debug.renderStats()` reports the loop state, the compile state and per-view progress:

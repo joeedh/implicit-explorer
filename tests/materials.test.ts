@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { nodegraph } from "../src/pathux_core.js";
 import { Document } from "../src/core/document/document.js";
+import { materialLabels } from "../src/core/document/material.js";
 import { GraphFamily } from "../src/core/document/families.js";
 import { readFile, writeFile } from "../src/core/file/file_format.js";
 import { compileDocument, SIZE_LIMIT } from "../src/graph/codegen/index.js";
@@ -232,6 +233,13 @@ describe("materials", () => {
     const before = compileDocument(doc).materialSize;
     link(g, add(g, new TexNoise()), "value", surf, "roughness");
     expect(compileDocument(doc).materialSize).toBe(before + 16);
+  });
+
+  it("labels materials by name, with the id when the name isn't unique", () => {
+    const labels = (...names: string[]) => [...materialLabels(names.map((name, i) => ({ id: i + 1, name }))).values()];
+    expect(labels("A", "B")).toEqual(["A", "B"]);
+    expect(labels("A", "A")).toEqual(["A (1)", "A (2)"]);
+    expect(labels("", "B")).toEqual(["(1)", "B"]);
   });
 
   it("names new materials uniquely", () => {

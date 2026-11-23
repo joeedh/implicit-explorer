@@ -1,11 +1,18 @@
-import { Area, nstructjs, NodeEditor, type IAreaDef } from "../../pathux.js";
+import { Area, Menu, nstructjs, NodeEditor, type Container, type DropBox, type IAreaDef, type MenuTemplate, type PanelManager } from "../../pathux.js";
+import { AddMaterialOp } from "../../core/ops/material_ops.js";
+import { materialLabels } from "../../core/document/material.js";
 import type { Document } from "../../core/document/document.js";
 import { GraphFamily } from "../../core/document/families.js";
 import { GraphEditor, type GraphBinding } from "../graph_editor/graph_editor.js";
+import { MaterialsPanel, materialsKey, runMaterialTool, selectMaterial } from "./materials_panel.js";
 
 /** A material's shader graph. It shows the document's active material. */
 export class ShaderEditor extends GraphEditor {
   readonly family = GraphFamily.SHADER;
+
+  private materials: MaterialsPanel | undefined;
+  private picker: DropBox | undefined;
+  private pickerKey = "";
 
   bindingFor(doc: Document): GraphBinding | undefined {
     const mat = doc.activeMaterial ?? doc.materials[0];
@@ -15,7 +22,56 @@ export class ShaderEditor extends GraphEditor {
 
   override init() {
     super.init();
-    this.headerRow.prop("document.activeMaterial.name");
+    const picker = this.headerRow.menu("Material", []) as unknown as DropBox;
+    picker.template = () => this.pickerTemplate();
+    picker.description = "The material this editor shows. Rename it in the Materials panel";
+    this.picker = picker;
+  }
+
+  private pickerTemplate(): MenuTemplate {
+    const doc = window._appstate.document;
+    const template: MenuTemplate = [...materialLabels(doc.materials)].map(([id, label]) => ({
+      name: label,
+      callback: () => selectMaterial(id),
+      tooltip: "Show this material's shader graph",
+      id,
+    }));
+    template.push(Menu.SEP, {
+      name: "New material",
+      callback: () => runMaterialTool(this.headerRow as unknown as Container, new AddMaterialOp()),
+      tooltip: "Add a material with a principled surface",
+      id: "new",
+    });
+    return template;
+  }
+
+  override definePanels(panels: PanelManager) {
+    super.definePanels(panels);
+    panels.panel({
+      id: "materials",
+      title: "Materials",
+      dock: "left",
+      minSize: [220, undefined],
+      build: (container) => {
+        this.materials = new MaterialsPanel(container as unknown as Container);
+        this.materials.update(window._appstate.document);
+      },
+    });
+  }
+
+  override update() {
+    super.update();
+    const doc = window._appstate?.document;
+    if (doc === undefined) {
+      return;
+    }
+    this.materials?.update(doc);
+
+    const key = materialsKey(doc);
+    if (this.picker !== undefined && key !== this.pickerKey) {
+      this.pickerKey = key;
+      this.picker.setAttribute("name", materialLabels(doc.materials).get(doc.activeMaterialId) ?? "No material");
+    }
   }
 
   static define(): IAreaDef {
