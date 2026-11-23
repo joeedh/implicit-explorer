@@ -1,6 +1,6 @@
 # Plan 0006: Polish (phase 7)
 
-Status: draft, not yet pressure-tested.
+Status: pressure-tested and revised (see the last section). In progress: step 1 is done.
 
 ## Goal
 
@@ -16,7 +16,8 @@ Plan 0001's phase 7: the path.ux upstream hooks, sample files, docs, and perform
 - `Ctrl+S` and `Ctrl+O` run path.ux's `app.save()` and `app.open()`
   (`SimpleScreen.init` adds them to the screen's keymap).
   - Save always asks for a name, even after an earlier save.
-  - Cancelling either dialog rejects with `"cancel"`, which Save reports as an error.
+  - Cancelling either dialog rejects with `"cancel"`, which both report as an error.
+  - Neither runs while a text field has the focus: path.ux's keymaps skip it.
   - A failed read shows nothing: `readFile`'s promise has no catch.
 - Closing the window discards the document without asking. So do New and Open.
 - The undo stack folds repeated datapath edits into its last entry (`foldOrExec`), so comparing
@@ -35,43 +36,66 @@ Plan 0001's phase 7: the path.ux upstream hooks, sample files, docs, and perform
 
 - `src/core/file/file_io.ts` owns New, Open, Open Sample, Save and Save As. It is headless: it
   takes the dialogs, the disk and the prompt as an interface, so unit tests can drive it.
-- `src/core/file/nw_files.ts` implements that interface with Node's `fs` and NW.js file inputs.
-  - It listens for the input's `cancel` event, so a cancel resolves to `undefined` and isn't an
-    error.
-  - Save writes to a temporary file beside the target and renames it over, so a crash halfway
-    doesn't destroy the old file.
-- ToolOps `app.new`, `app.open`, `app.save`, `app.save_as` and `app.open_sample` call it, all
-  with `NO_UNDO`. `registerSaveOpenOps` becomes false and the app adds the hotkeys itself:
-  Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S.
-- **One at a time.** An operation that starts while another runs is ignored.
-- Every operation awaits `AppState.settle()` first, so a pending group save is in the file.
-- A failed open leaves the current document, screen and undo stack as they were.
-- A sample opens as an untitled document, so Save asks for a name and can't overwrite the sample.
+- **They are plain functions, not ToolOps.** A ToolOp holds the tool stack's lock while it waits
+  for a dialog, and edits made meanwhile run against the new document afterward.
+- **Input is blocked while one runs.** A modal `<dialog>` makes the page inert, and a capture-phase
+  key listener swallows everything outside it. It has a Cancel button, the way out if a native
+  dialog never answers. A second operation is ignored.
+- **Quiet first.** It waits until no undo, tool or group save is pending, for at most 5 s, and
+  fails otherwise: a load during an undo left the stack's position at -2. Then it resets the stack
+  and swaps the document with no wait in between. A new document's groups are resolved before that.
+- A failed open leaves the document, screen and undo stack as they were.
+- **Aborts.** If Save inside the prompt is cancelled or fails, so does what asked.
+- **New keeps the layout.** New, Open and samples clear the graph editors' selections and frame
+  their graphs; New and samples reset the cameras too. Cameras and layout are saved in files, but
+  changing them isn't an unsaved change.
+- **A file from a newer version** opens as an untitled document with a notice, since saving over it
+  would drop what this version doesn't know. Samples open untitled too.
+- Open popups and tooltips are ended before a screen is replaced. A leftover one swallowed clicks.
+
+### Disk
+
+- `src/core/file/nw_files.ts` implements the interface with Node's `fs` and NW.js file inputs,
+  whose `cancel` event resolves to `undefined`.
+- Save resolves links, writes a temporary file beside the target and renames it over. On Windows
+  the rename fails when another program has the file open, where a plain write may not, so on
+  EPERM, EACCES or EBUSY it writes directly. The temporary file is always removed.
+- A name without the extension gets it, and then asks before overwriting a file by that name.
+- The page ignores F5, Ctrl+R and dropped files, which would lose the document.
+
+### Hotkeys
+
+- Ctrl+N, Ctrl+O, Ctrl+S and Ctrl+Shift+S are a capture-phase listener on the window, so they work
+  in text fields. `registerSaveOpenOps` becomes false.
 
 ### Unsaved changes
 
-- The document is dirty when its serialized bytes (`nstructjs` struct write of the Document
-  only) differ from those at the last save, open or new. This is compared only when asked, so it
-  costs nothing while editing.
-- New, Open and closing the window ask first when it's dirty: Save, Don't Save, Cancel.
-- The prompt is an in-page path.ux popup, not `window.confirm`, which would block CDP.
-- `nw.Window.get().on("close")` runs it, then `close(true)`. If the check itself throws, the
-  window asks with a generic message and can still be closed.
+- The document is dirty when its serialized bytes differ from those saved, opened or created, with
+  the active material (a view setting) left out. This is compared only when asked.
+- The baseline is taken after groups are resolved, and after a save it is the bytes written.
+- **Some undone edits still count:** adding or deleting a node and undoing it changes ids or order.
+  The cost is a question that wasn't needed.
+- New, Open and closing the window ask first when it's dirty: Save, Don't Save, Cancel. The prompt
+  is that same `<dialog>`; closing it in any way is Cancel.
+- `nw.Window.get().on("close")` runs it, then `close(true)`. If the check throws or another
+  operation is stuck, the prompt says so and offers Close Anyway.
 - The window title is `name.implicit - Implicit Explorer`.
 
 ### Menu bar
 
 - `simple.Editor.registerAppMenu` with a File and an Edit menu, and `ensureMenuBar()` at the end
   of `makeScreen` and `installScreen`. Files saved before this have no menu bar area, so a loaded
-  screen gains one.
-- File: New, Open…, Samples (submenu), Save, Save As…. Edit: Undo, Redo.
-- Every entry has a tooltip and shows its hotkey.
+  screen gains one, and one with two loses the second.
+- File: New, Open…, Samples (submenu), Save, Save As…. Edit: Undo, Redo. Entries are objects with
+  callbacks, a tooltip and a hotkey, because toolpath entries show neither here.
+- A user can still split or collapse the bar away; the next New or Open restores it.
 
 ## Samples
 
 - `samples/*.implicit`, written by `tools/make_samples.mjs` from headless builders in
-  `src/samples/`. The committed files also serve as old-file fixtures: a unit test loads each and
-  checks that it compiles without messages.
+  `src/samples/`. A unit test loads each and checks that it compiles without messages.
+- `tests/fixtures/` holds copies that are never regenerated, as old files.
+- `.gitattributes` marks `*.implicit` as binary.
 - They hold no screen block, so opening one keeps the current layout and camera. Each is composed
   for the default camera, and Open Sample resets the cameras.
 - The set:
@@ -83,7 +107,7 @@ Plan 0001's phase 7: the path.ux upstream hooks, sample files, docs, and perform
 | `colonnade` | Repeat, Transform, a ground plane |
 | `gyroid` | a shell from an Expression node |
 | `materials` | Principled, noise, Mix Surface, Set Material |
-| `room` | Path Trace mode, an emissive lamp, bounced light |
+| `room` | Path Trace mode, a large emissive ceiling, bounced light |
 | `groups` | one group instanced three times with different settings |
 
 - `tools/smoke_samples.mjs` opens each in the running app, waits for it to converge in both
@@ -94,7 +118,8 @@ Plan 0001's phase 7: the path.ux upstream hooks, sample files, docs, and perform
 1. **Replace… items.** `NodeGraphView` gets an overridable item source for the Replace… menu,
    instead of always offering every registered node type.
 2. **Socket types.** `buildGroupDesigner` and `buildAddSocketRow` take an optional list of socket
-   types to offer.
+   types to offer. `NodeGraphView` builds such rows itself for proxy nodes, so it needs the list as
+   well.
 
 - Today `FamilyDelegate.check` refuses the wrong choices, but the menus still offer them.
 - These go on a branch in the submodule with tests. Opening the PR needs the user's approval.
@@ -117,6 +142,8 @@ Plan 0001's phase 7: the path.ux upstream hooks, sample files, docs, and perform
   - anything in the per-node cost that the profile singles out
 
   All are path.ux changes, so they follow the same PR rule as the hooks.
+- **Heavy scenes stuck on small tiles** (see The moving preview): find why, and whether a retry at
+  a larger tile pays.
 - **Stalls while orbiting.** Find what the 82 to 250 ms frames are (garbage collection, the GPU
   process, or layout) with a trace before changing anything.
 - **Renderer.** Re-measure `open`, `room` and the 225-box scene against the phase 6 figures.
@@ -156,12 +183,12 @@ views, the denoiser.
 
 ## Order
 
-1. Moving preview fixes
+1. Moving preview fixes (done)
 2. Files and the menu bar
 3. Samples and their smoke test
-4. Performance pass
-5. Upstream hooks (branch only, until approved)
-6. Docs
+4. Docs
+5. Performance pass
+6. Upstream hooks (branch only, until approved)
 
 ## Tests
 
@@ -179,3 +206,43 @@ views, the denoiser.
 3. **Batching node frames** changes when frames exist, and code that measures them (`frameAll`,
    links, badges) assumes they're all there.
 4. **NW.js close handling** can trap the user in the window if the prompt fails.
+
+## Pressure test (2026-11-23)
+
+A fresh agent attacked the draft, in the code and in the running app.
+
+### Survived
+
+- The menu bar works under NW.js across saves, loads, splits and old files. Its hotkeys don't
+  collide with the node editors'.
+- Truncated, empty and corrupt files fail to open without changing anything.
+- File inputs open without a user gesture, and have a `cancel` event.
+- Samples with groups build and write headless, byte for byte the same each time.
+- All 33 listed nodes have descriptions. The upstream hook points are as described.
+
+### Broke, and how the plan changed
+
+| Problem | Change |
+|---|---|
+| File operations as ToolOps: edits made during a dialog ran against the new document, and a second operation queued up instead of being ignored. | Plain functions, with input blocked. |
+| Loading during an undo broke the undo stack. | Wait until it's quiet, then swap without waiting. |
+| A path.ux popup isn't modal: Delete removed a node under it, and it never took the focus. | A `<dialog>`. |
+| Tooltips outlived a replaced screen and swallowed clicks. | Ended first. |
+| Bytes changed without an edit: the active material, undone node edits, definitions synced on leaving. | The active material is left out and definitions are flushed first. Undone node edits count. |
+| File hotkeys did nothing in text fields. | A capture-phase listener. |
+| Renaming over a file that's open elsewhere fails on Windows, and replaces links. | Resolve links, fall back to a plain write. |
+| Menu entries by toolpath show no tooltip or hotkey. | Object entries. |
+| Samples kept the old selection, pan and zoom, so Delete hit a node of the new document. | Cleared and framed. |
+| Files from a newer version opened silently. | They open untitled, with a notice. |
+| A loaded screen lost its header backgrounds. | `completeSetCSS`. |
+| The sample files can't be both regenerated and old-file fixtures. | Separate fixtures. |
+
+### Not changed
+
+- The agent called the performance pass and the upstream hooks over-scoped. They are in plan 0001's
+  phase 7, so they stay, but last.
+
+### Not verified
+
+- `cancel` with `nwsaveas`, and NW.js's `close` event. Both need the real window and are tested in
+  step 2.
