@@ -29,6 +29,7 @@ export interface RenderStats {
   views: {
     kind: string;
     stage: string;
+    lowKind: string;
     scale: number;
     tile: number;
     samples: number;
@@ -119,6 +120,7 @@ export class Renderer {
       views: [...this.views].map((v) => ({
         kind: v.kind,
         stage: v.stage,
+        lowKind: v.lowKind,
         scale: v.scale,
         tile: v.tile,
         samples: v.samples,

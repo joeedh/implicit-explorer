@@ -179,7 +179,9 @@ but without the temporal part:
   - The display shader's tile size becomes a uniform, and the epoch buffer is sized for 16.
   - The worst case uses the kind's own cap: 361 iterations, or the path's uniform.
   - The cap is shared among the views in a submit.
-- **The low stage** uses the path tracer as well.
+- **The low stage** of a path traced view renders with the scene's preview kernel, so moving the
+  view isn't noisy. Right after a new path kernel goes live, the preview one is built too if it's
+  missing. Until it's there, the low stage path traces.
 - **The display pass** gets the denoised buffer and a flag.
 
 ## Settings and UI
@@ -230,8 +232,7 @@ but without the temporal part:
    where that error is already small. It's the only test scene where it ever loses.
 2. **Widened reflections blur caustics** and move a little energy: 0.1 to 0.6% of mean
    brightness in three scenes.
-3. **Noise while orbiting,** indoors above all. The fallback is the preview kernel for the low
-   stage.
+3. **Noise while orbiting,** indoors above all. This happened; see Results.
 4. **Cost of the small offsets:** about 15% more evaluations outdoors. In a closed room, up to
    1.6 to 2.7× the plan's first draft, depending on resolution.
 5. **Blocked exhausted rays lose light** near strongly warped shapes: 0.6% in the white furnace
@@ -310,6 +311,9 @@ other programs were using the machine.
 - **Cost estimates are weighted by dispatch size.** The timestamps are as coarse as 0.1 ms, so
   with 16-pixel tiles a tiny dispatch could pick the tile size for the rest of the session.
   The size is also chosen again after a resize.
+- **The low stage renders the preview.** Path traced, a moving view of `room` was one sample per
+  pixel at 1/8 resolution, nearly all noise. Now it's the preview at 1/2 or 1/3. Cost estimates
+  and tile sizes are kept per kernel, and survive a switch of mode.
 - `PipelineCache` (`src/render/pipeline_cache.ts`) holds the build states, headless and tested.
 
 ### Measured, with the kernels the app runs
@@ -339,8 +343,9 @@ In the app (953 × 1473, Intel iGPU):
 
 ### Still open
 
-- **Orbiting indoors in Path Trace mode is very noisy,** one sample per pixel at 1/8 resolution.
-  Risk 3's fallback, the preview kernel for the low stage, isn't built.
+- **Moving shows the preview's lighting,** which has no bounced light. An indoor scene visibly
+  changes when the view stops.
+- **Scenes in Path Trace mode build two kernels,** one after the other.
 - Discrete GPUs, 4K denoising and scenes near `SIZE_LIMIT` are still untested.
 
 ## Pressure test (2026-11-23)

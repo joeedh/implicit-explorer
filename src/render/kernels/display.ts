@@ -8,13 +8,13 @@ export const DISPLAY_SHADER = `
 struct Display {
   // x: first vec4f of the full region; y, z: its size; w: debug view (shown untonemapped)
   full: vec4u,
-  // x: first vec4f of the low region; y, z: its size; w: the scale (1 when unused)
+  // x: first vec4f of the low region; y, z: its size, 0 when unused; w: the scale
   low: vec4u,
   // x, y: tiles per row in the full and low regions; z: first low tile's epoch slot; w: seed
   tiles: vec4u,
   // x: exposure multiplier
   opts: vec4f,
-  // x: tonemap (0 AgX, 1 ACES, 2 clamp); y: tile size; z: 1 to show the denoised image
+  // x: tonemap (0 AgX, 1 ACES, 2 clamp); y: tile size; z: 1 to show the denoised image; w: the low region's tile size
   mode: vec4u,
   // rgb: background, already display-encoded
   bg: vec4f,
@@ -35,7 +35,7 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 fn low_at(x: i32, y: i32) -> vec4f {
   let cx = u32(clamp(x, 0, i32(disp.low.y) - 1));
   let cy = u32(clamp(y, 0, i32(disp.low.z) - 1));
-  if (tile_epoch[disp.tiles.z + (cy / disp.mode.y) * disp.tiles.y + cx / disp.mode.y] != disp.tiles.w) {
+  if (tile_epoch[disp.tiles.z + (cy / disp.mode.w) * disp.tiles.y + cx / disp.mode.w] != disp.tiles.w) {
     return vec4f(0.0);
   }
   return accum[disp.low.x + cy * disp.low.y + cx];
@@ -93,7 +93,7 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       }
     }
   }
-  if (!have && disp.low.w > 1u && disp.low.y > 0u) {
+  if (!have && disp.low.y > 0u) {
     let f = pos.xy / f32(disp.low.w) - 0.5;
     let i0 = vec2i(floor(f));
     let fr = f - floor(f);

@@ -34,8 +34,13 @@ export class PipelineCache<S, P> {
   }
 
   get state(): WantedState {
-    const key = PipelineCache.key(this.hash, this.kind);
-    if (this.scenes.get(this.hash)?.pipelines.has(this.kind)) {
+    return this.stateOf(this.kind);
+  }
+
+  /** The state of another kernel of the wanted scene. */
+  stateOf(kind: KernelKind): WantedState {
+    const key = PipelineCache.key(this.hash, kind);
+    if (this.scenes.get(this.hash)?.pipelines.has(kind)) {
       return "ready";
     }
     return this.building.has(key) ? "building" : this.failures.has(key) ? "failed" : "missing";
@@ -73,11 +78,16 @@ export class PipelineCache<S, P> {
     }
   }
 
-  /** Registers a build of the wanted pipeline. The token says later whether it's still of use. */
-  start(): { hash: string; kind: KernelKind; token: symbol } {
+  /** Registers a build for the wanted scene. The token says later whether it's still of use. */
+  start(kind = this.kind): { hash: string; kind: KernelKind; token: symbol } {
     const token = Symbol();
-    this.building.set(PipelineCache.key(this.hash, this.kind), token);
-    return { hash: this.hash, kind: this.kind, token };
+    this.building.set(PipelineCache.key(this.hash, kind), token);
+    return { hash: this.hash, kind, token };
+  }
+
+  /** A kernel of the live scene, if it's built. */
+  livePipeline(kind: KernelKind): P | undefined {
+    return this.live === undefined ? undefined : this.scenes.get(this.live.hash)?.pipelines.get(kind);
   }
 
   /** False when the build's result would be thrown away. */

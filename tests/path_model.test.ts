@@ -24,7 +24,7 @@ describe("kernel kind", () => {
 describe("frame uniforms", () => {
   const key = (rs: RenderSettings, kind: KernelKind) => {
     const f = new FrameUniforms();
-    f.pack(rs, kind, new OrbitCamera(), { base: 0, w: 320, h: 200 }, 5, true);
+    f.pack(rs, kind, new OrbitCamera(), { base: 0, w: 320, h: 200 }, 5, true, rs.debugView);
     return f.key().join();
   };
 
@@ -54,7 +54,7 @@ describe("frame uniforms", () => {
     const rs = new RenderSettings();
     rs.sunAngle = 0;
     const f = new FrameUniforms();
-    f.pack(rs, "path", new OrbitCamera(), { base: 0, w: 320, h: 200 }, 5, true);
+    f.pack(rs, "path", new OrbitCamera(), { base: 0, w: 320, h: 200 }, 5, true, DebugView.NONE);
     const floats = new Float32Array(f.data);
     const a = (0.05 * Math.PI) / 180;
     expect(floats[23] / Math.sin(a) ** 2).toBeCloseTo(1, 6);
@@ -173,6 +173,28 @@ describe("pipeline cache", () => {
     preview.done();
     expect(cache.activate()?.pipeline).toBe("preview a");
     expect(cache.want("a", "path")).toBe("ready");
+  });
+
+  it("builds another kernel of the wanted scene without wanting it", () => {
+    const { cache, build } = make();
+    build("a", "path").done();
+    cache.activate();
+    expect(cache.livePipeline("preview")).toBeUndefined();
+    expect(cache.stateOf("preview")).toBe("missing");
+    const job = cache.start("preview");
+    expect(cache.state).toBe("ready");
+    expect(cache.stateOf("preview")).toBe("building");
+    cache.finish(job, "preview a", () => "params a again");
+    expect(cache.livePipeline("preview")).toBe("preview a");
+    expect(cache.activate()).toBeUndefined();
+
+    // another scene doesn't get the old one's kernel, and its failure isn't an error
+    build("b", "path").done();
+    expect(cache.activate()?.shared).toBe("params b");
+    expect(cache.livePipeline("preview")).toBeUndefined();
+    cache.fail(cache.start("preview"), "broken");
+    expect(cache.error).toBeUndefined();
+    expect(cache.stateOf("preview")).toBe("failed");
   });
 
   it("discards a build whose code is gone", () => {

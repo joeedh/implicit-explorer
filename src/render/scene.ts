@@ -20,6 +20,8 @@ export interface LivePipeline extends SceneParams {
   hash: string;
   kind: KernelKind;
   pipeline: GPUComputePipeline;
+  /** The same scene's preview kernel, with which a path traced view renders while it changes. */
+  preview: GPUComputePipeline | undefined;
   /** Bumps whenever another pipeline goes live; views reset their cost estimates on it. */
   serial: number;
 }
@@ -54,7 +56,7 @@ export class SceneManager {
   private res: GpuResources | undefined;
   private liveScene: CompiledScene | undefined;
   private serial = 0;
-  private gpuMessages: { hash: string; kind: KernelKind; items: GpuMessage[] } | undefined;
+  private gpuMessages: Partial<Record<KernelKind, { hash: string; items: GpuMessage[] }>> = {};
   private scratch = new Float32Array(4);
   private uploaded = new Uint32Array(0);
   private readonly cache = new PipelineCache<SceneParams, GPUComputePipeline>((s) => {
@@ -107,9 +109,12 @@ export class SceneManager {
     if (this.res !== undefined) {
       const state = this.cache.want(s.hash, kernelKind(doc.renderSettings));
       if (state === "missing") {
-        void this.build(s, this.res);
+        void this.build(s, this.res, this.cache.kind);
       } else if (state === "ready") {
         this.activate();
+        if (this.cache.kind === "path" && this.cache.stateOf("preview") === "missing") {
+          void this.build(s, this.res, "preview");
+        }
       }
     }
     return this.syncParams();
@@ -118,13 +123,17 @@ export class SceneManager {
   private activate() {
     const next = this.cache.activate();
     if (next === undefined) {
+      if (this.live !== undefined) {
+        this.live.preview = this.cache.livePipeline("preview");
+      }
       return;
     }
     if (next.hash !== this.live?.hash) {
       this.uploaded = new Uint32Array(0);
       this.liveScene = this.scene;
     }
-    this.live = { hash: next.hash, kind: next.kind, pipeline: next.pipeline, ...next.shared, serial: ++this.serial };
+    const preview = this.cache.livePipeline("preview");
+    this.live = { hash: next.hash, kind: next.kind, pipeline: next.pipeline, preview, ...next.shared, serial: ++this.serial };
     this.version++;
   }
 
@@ -150,8 +159,8 @@ export class SceneManager {
     return true;
   }
 
-  private async build(scene: CompiledScene, res: GpuResources) {
-    const job = this.cache.start();
+  private async build(scene: CompiledScene, res: GpuResources, kind: KernelKind) {
+    const job = this.cache.start(kind);
     const t0 = performance.now();
     const device = res.device;
     const label = `${job.kind} ${job.hash}`;
@@ -168,7 +177,7 @@ export class SceneManager {
           const line = m.lineNum - TRACE_HEADER_LINES;
           return { sceneLine: line >= 1 && line <= sceneLines ? line : undefined, text: m.message, warning: m.type === "warning" };
         });
-      this.gpuMessages = { hash: job.hash, kind: job.kind, items };
+      this.gpuMessages[job.kind] = { hash: job.hash, items };
       for (const m of items.filter((x) => x.sceneLine === undefined)) {
         console.error(`renderer kernel: ${m.text}`);
       }
@@ -190,7 +199,9 @@ export class SceneManager {
         const paramsGroup = device.createBindGroup({ layout: res.paramsLayout, entries: [{ binding: 0, resource: { buffer: params } }] });
         return { params, paramsGroup };
       });
-      this.lastBuildMs = performance.now() - t0;
+      if (job.kind === this.cache.kind) {
+        this.lastBuildMs = performance.now() - t0;
+      }
       this.activate();
       this.syncParams();
     } catch (e) {
@@ -210,8 +221,8 @@ export class SceneManager {
   messages(): NodeMessage[] {
     const out: NodeMessage[] = [...(this.scene?.messages ?? [])];
     const scene = this.scene;
-    const gpu = this.gpuMessages;
-    if (scene !== undefined && gpu?.hash === scene.hash && gpu.kind === this.cache.kind) {
+    const gpu = this.gpuMessages[this.cache.kind];
+    if (scene !== undefined && gpu?.hash === scene.hash) {
       for (const m of gpu.items) {
         const node = m.sceneLine !== undefined ? scene.lineNodes[m.sceneLine] : undefined;
         const text = node !== undefined ? `Shader compiler: ${m.text}` : `Internal renderer error: ${m.text}`;

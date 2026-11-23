@@ -55,7 +55,7 @@ implicit.RenderSettings {
   static defineAPI(api: DataAPI): DataStruct {
     const st = api.mapStruct(RenderSettings, true);
 
-    st.enum("mode", "mode", RenderMode, "Mode", "Preview is fast direct lighting; Path Trace is full global illumination")
+    st.enum("mode", "mode", RenderMode, "Mode", "Preview is fast direct lighting. Path Trace is full global illumination, and shows the preview while the view changes")
       .uiNames({ PREVIEW: "Preview", PATH_TRACE: "Path Trace" });
     st.int("previewSamples", "previewSamples", "Preview Samples", "Samples per pixel the preview accumulates before it stops")
       .range(1, 4096)

@@ -53,16 +53,18 @@ interface Stage {
   epochBase: number;
   /** Pixels per tile edge. */
   tile: number;
+  /** The kernel it renders with. */
+  kind: KernelKind;
   tw: number;
   th: number;
   rounds: Uint32Array;
   cursor: number;
 }
 
-function makeStage(w: number, h: number, base: number, epochBase: number, tile: number): Stage {
+function makeStage(w: number, h: number, base: number, epochBase: number, tile: number, kind: KernelKind): Stage {
   const tw = Math.ceil(w / tile);
   const th = Math.ceil(h / tile);
-  return { w, h, base, epochBase, tile, tw, th, rounds: new Uint32Array(tw * th), cursor: 0 };
+  return { w, h, base, epochBase, tile, kind, tw, th, rounds: new Uint32Array(tw * th), cursor: 0 };
 }
 
 interface Readback {
@@ -74,8 +76,8 @@ interface Readback {
 interface Pending {
   slot: Readback | undefined;
   pixels: number;
-  serial: number;
-  discard: boolean;
+  /** The estimate it belongs to, or undefined if it's not to be trusted. */
+  est: CostEstimate | undefined;
 }
 
 /**
@@ -92,12 +94,15 @@ export class RenderView {
   /** Bumps on every reset; tiles rendered under an older seed are stale. */
   seed = 0;
   lastChange = 0;
-  est: CostEstimate = newEstimate();
   needsDisplay = true;
   lastFrameMs = 0;
   /** Samples per pixel the full stage stops at. */
   target = 32;
-  /** The live pipeline's kernel. The uniforms, the target and the display follow it, not the settings. */
+  private lowTarget = 32;
+  /**
+   * The live pipeline's kernel. The uniforms, the target and the display follow it, not the
+   * settings. With "path", the low stage renders with the preview kernel once that's built.
+   */
   kind: KernelKind = "preview";
 
   private res: GpuResources | undefined;
@@ -118,8 +123,8 @@ export class RenderView {
   private displayGroup: GPUBindGroup | undefined;
   /** The denoised image that displayGroup binds. */
   private shownResult: GPUBuffer | undefined;
-  private full: Stage = makeStage(0, 0, 0, 0, MIN_TILE);
-  private low: Stage = makeStage(0, 0, 0, 0, MIN_TILE);
+  private full: Stage = makeStage(0, 0, 0, 0, MIN_TILE, "preview");
+  private low: Stage = makeStage(0, 0, 0, 0, MIN_TILE, "preview");
   private lowEpochBase = 0;
   private tileData = new Uint32Array(0);
   private frame = new FrameUniforms();
@@ -127,8 +132,13 @@ export class RenderView {
   private displayKey = "";
   private seenVersion = -1;
   private seenSerial = -1;
-  private discardNext = false;
-  private maxIters = maxIterations("preview", 1);
+  private seenHash = "";
+  private hadPreview = false;
+  /** Per kernel of the live scene. */
+  private ests: Record<KernelKind, CostEstimate> = { preview: newEstimate(), path: newEstimate() };
+  /** Whether a kernel has run yet; its first dispatch isn't measured. */
+  private warm: Record<KernelKind, boolean> = { preview: false, path: false };
+  private maxBounces = 1;
   /** Set once the tile size has been chosen from measurements of this pipeline. */
   private tileSettled = false;
   private pending: Pending | undefined;
@@ -163,6 +173,7 @@ export class RenderView {
     this.width = 0;
     this.height = 0;
     this.seenSerial = -1;
+    this.seenHash = "";
     this.pending = undefined;
   }
 
@@ -201,9 +212,10 @@ export class RenderView {
     this.accum?.destroy();
     this.epochs?.destroy();
     this.tilesBuf?.destroy();
-    // the low region is largest at scale 2
-    const lw = Math.ceil(w / 2);
-    const lh = Math.ceil(h / 2);
+    // a path traced view has a low stage even at scale 1, since that renders the preview
+    const least = this.kind === "path" ? 1 : 2;
+    const lw = Math.ceil(w / least);
+    const lh = Math.ceil(h / least);
     const fullTiles = Math.ceil(w / MIN_TILE) * Math.ceil(h / MIN_TILE);
     const lowTiles = Math.ceil(lw / MIN_TILE) * Math.ceil(lh / MIN_TILE);
     this.lowEpochBase = fullTiles;
@@ -274,16 +286,20 @@ export class RenderView {
   reset(now: number, budget: ViewBudget, continuous: boolean) {
     const interacting = continuous && now - this.lastChange < INTERACTION_MS;
     this.lastChange = now;
-    this.scale = pickScale(this.est, this.width, this.height, budget.ms, interacting ? this.scale : undefined);
-    const tile = pickTileSize(this.est, this.maxIters, budget.worstMs);
-    this.full = makeStage(this.width, this.height, 0, 0, tile);
-    this.low =
-      this.scale > 1
-        ? makeStage(Math.ceil(this.width / this.scale), Math.ceil(this.height / this.scale), this.width * this.height, this.lowEpochBase, tile)
-        : makeStage(0, 0, 0, this.lowEpochBase, tile);
-    this.stage = this.scale > 1 ? "low" : "full";
+    const lowKind = this.hadPreview ? "preview" : this.kind;
+    this.scale = pickScale(this.ests[lowKind], this.width, this.height, budget.ms, interacting ? this.scale : undefined);
+    this.full = makeStage(this.width, this.height, 0, 0, this.pickTile(this.kind, budget), this.kind);
+    const useLow = this.scale > 1 || lowKind !== this.kind;
+    const lw = useLow ? Math.ceil(this.width / this.scale) : 0;
+    const lh = useLow ? Math.ceil(this.height / this.scale) : 0;
+    this.low = makeStage(lw, lh, this.width * this.height, this.lowEpochBase, this.pickTile(lowKind, budget), lowKind);
+    this.stage = useLow ? "low" : "full";
     this.seed = (this.seed + 1) >>> 0 || 1;
     this.needsDisplay = true;
+  }
+
+  private pickTile(kind: KernelKind, budget: ViewBudget): number {
+    return pickTileSize(this.ests[kind], maxIterations(kind, this.maxBounces), budget.worstMs);
   }
 
   /** Per-frame bookkeeping: resizes, scene and setting changes, the stage switch and the denoiser. */
@@ -294,32 +310,41 @@ export class RenderView {
     const live = scene.live;
     const kindChanged = live !== undefined && live.kind !== this.kind;
     this.kind = live?.kind ?? this.kind;
-    this.maxIters = maxIterations(this.kind, rs.maxBounces);
+    this.maxBounces = rs.maxBounces;
     const w = this.host.canvas.width;
     const h = this.host.canvas.height;
     if (w !== this.width || h !== this.height) {
       this.width = w;
       this.height = h;
-      this.est.measurements = 0;
+      this.ests.preview.measurements = this.ests.path.measurements = 0;
       this.tileSettled = false;
       if (w > 0 && h > 0) {
         this.allocate();
       }
       this.reset(now, budget, false);
-    } else if (kindChanged) {
-      this.bind();
+    } else if (kindChanged && w > 0 && h > 0) {
+      this.allocate();
     }
 
     if (live !== undefined && live.serial !== this.seenSerial) {
       this.seenSerial = live.serial;
-      this.est = newEstimate();
+      this.hadPreview = live.preview !== undefined;
+      if (live.hash !== this.seenHash) {
+        this.seenHash = live.hash;
+        this.ests = { preview: newEstimate(), path: newEstimate() };
+        this.warm = { preview: false, path: false };
+      }
       this.tileSettled = false;
-      this.discardNext = true;
       this.reset(now, budget, false);
     } else if (scene.version !== this.seenVersion) {
       this.reset(now, budget, true);
     }
     this.seenVersion = scene.version;
+    if (live?.preview !== undefined && !this.hadPreview) {
+      // renders with it once now, so that it's been measured when the view is next moved
+      this.hadPreview = true;
+      this.reset(now, budget, false);
+    }
 
     this.packFrame(rs, this.full);
     // everything but the seed: camera, lighting, the full region's size and the debug view
@@ -328,9 +353,9 @@ export class RenderView {
       this.sceneKey = key;
       this.reset(now, budget, true);
     }
-    if (!this.tileSettled && this.est.measurements >= SETTLED_MEASUREMENTS) {
+    if (!this.tileSettled && this.ests[this.kind].measurements >= SETTLED_MEASUREMENTS) {
       this.tileSettled = true;
-      if (pickTileSize(this.est, this.maxIters, budget.worstMs) !== this.full.tile) {
+      if (this.pickTile(this.kind, budget) !== this.full.tile) {
         this.reset(now, budget, false);
       }
     }
@@ -340,6 +365,7 @@ export class RenderView {
       this.needsDisplay = true;
     }
     this.target = sampleTarget(rs, this.kind);
+    this.lowTarget = sampleTarget(rs, this.low.kind);
 
     if (this.stage === "low" && now - this.lastChange > SETTLE_MS) {
       this.stage = "full";
@@ -366,10 +392,15 @@ export class RenderView {
     return this.stage === "low" ? this.low : this.full;
   }
 
+  private currentTarget(): number {
+    return this.stage === "low" ? this.lowTarget : this.target;
+  }
+
   private availableTiles(): number {
+    const target = this.currentTarget();
     let n = 0;
     for (const r of this.current().rounds) {
-      if (r < this.target) {
+      if (r < target) {
         n++;
       }
     }
@@ -395,6 +426,16 @@ export class RenderView {
     return this.stage === "full" && Number.isFinite(min) ? min : 0;
   }
 
+  /** The low stage's kernel. */
+  get lowKind(): KernelKind {
+    return this.low.kind;
+  }
+
+  /** The cost of what's rendering now. */
+  get est(): CostEstimate {
+    return this.ests[this.current().kind];
+  }
+
   /** Pixels per tile edge, which depends on how long the scene could take. */
   get tile(): number {
     return this.full.tile;
@@ -402,7 +443,9 @@ export class RenderView {
 
   /** Fills the frame uniforms for a stage. Only the full one has guides. */
   private packFrame(rs: RenderSettings, st: Stage) {
-    this.frame.pack(rs, this.kind, this.host.camera, st, this.seed, st === this.full);
+    // a path traced view never shows a debug view, even while its pipeline is still building
+    const debug = this.kind === "path" ? DebugView.NONE : rs.debugView;
+    this.frame.pack(rs, st.kind, this.host.camera, st, this.seed, st === this.full, debug);
   }
 
   /** Records this frame's trace (if live is given), denoiser step and display into enc. */
@@ -427,10 +470,12 @@ export class RenderView {
     const res = this.res!;
     const st = this.current();
     const { tile } = st;
-    const n = tilesForBudget(this.est, budget.ms, this.availableTiles(), { tile, maxIters: this.maxIters, worstMs: budget.worstMs });
+    const est = this.ests[st.kind];
+    const maxIters = maxIterations(st.kind, this.maxBounces);
+    const n = tilesForBudget(est, budget.ms, this.availableTiles(), { tile, maxIters, worstMs: budget.worstMs });
     let picked = 0;
     let pixels = 0;
-    const pick = pickTiles(st.rounds, st.cursor, n, this.target);
+    const pick = pickTiles(st.rounds, st.cursor, n, this.currentTarget());
     st.cursor = pick.cursor;
     for (const t of pick.tiles) {
       const tx = (t % st.tw) * tile;
@@ -453,7 +498,7 @@ export class RenderView {
     const pass = enc.beginComputePass(
       this.querySet !== undefined ? { timestampWrites: { querySet: this.querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : {}
     );
-    pass.setPipeline(live.pipeline);
+    pass.setPipeline(st.kind === live.kind ? live.pipeline : live.preview!);
     pass.setBindGroup(0, live.paramsGroup);
     pass.setBindGroup(1, this.viewGroup!);
     pass.dispatchWorkgroups(tile / 8, tile / 8, picked);
@@ -468,8 +513,8 @@ export class RenderView {
       }
       enc.copyBufferToBuffer(this.stats!, 0, slot.buffer, 16, 4);
     }
-    this.pending = { slot, pixels, serial: live.serial, discard: this.discardNext };
-    this.discardNext = false;
+    this.pending = { slot, pixels, est: this.warm[st.kind] ? est : undefined };
+    this.warm[st.kind] = true;
     this.needsDisplay = true;
   }
 
@@ -482,12 +527,11 @@ export class RenderView {
     const d = new ArrayBuffer(DISPLAY_BYTES);
     const u = new Uint32Array(d);
     const f = new Float32Array(d);
-    const lowActive = this.low.w > 0 ? this.scale : 1;
     u.set([this.full.base, this.full.w, this.full.h, this.kind === "path" ? DebugView.NONE : rs.debugView], 0);
-    u.set([this.low.base, this.low.w, this.low.h, lowActive], 4);
+    u.set([this.low.base, this.low.w, this.low.h, this.scale], 4);
     u.set([this.full.tw, Math.max(this.low.tw, 1), this.lowEpochBase, this.seed], 8);
     f.set([Math.pow(2, rs.exposure), 0, 0, 0], 12);
-    u.set([rs.tonemap, this.full.tile, result !== undefined ? 1 : 0, 0], 16);
+    u.set([rs.tonemap, this.full.tile, result !== undefined ? 1 : 0, this.low.tile], 16);
     f.set([BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 1], 20);
     res.device.queue.writeBuffer(this.displayBuf!, 0, d);
 
@@ -532,8 +576,8 @@ export class RenderView {
         slot.buffer.unmap();
         slot.busy = false;
         this.lastFrameMs = ms;
-        if (!p.discard && p.serial === this.seenSerial && ms >= 0) {
-          recordMeasurement(this.est, ms, p.pixels, iters);
+        if (p.est !== undefined && ms >= 0) {
+          recordMeasurement(p.est, ms, p.pixels, iters);
         }
       },
       () => {

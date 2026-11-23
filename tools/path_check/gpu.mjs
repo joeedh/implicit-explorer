@@ -56,7 +56,7 @@ export function job(o) {
     kernel = o.patch(kernel);
   }
   const f = new K.FrameUniforms();
-  f.pack({ ...SETTINGS, ...o.rs }, kind, camera({ ...CAMERA, ...o.cam }), { base: 0, w, h }, seed, true);
+  f.pack({ ...SETTINGS, ...o.rs }, kind, camera({ ...CAMERA, ...o.cam }), { base: 0, w, h }, seed, true, 0);
   return {
     code: K.TRACE_HEADER + scene + kernel,
     params: Array.from(params),

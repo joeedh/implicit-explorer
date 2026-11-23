@@ -29,7 +29,7 @@ export class FrameUniforms {
     return this.u32.slice(0, FRAME_BYTES / 4 - 4);
   }
 
-  pack(rs: RenderSettings, kind: KernelKind, cam: OrbitCamera, region: FrameRegion, seed: number, guides: boolean) {
+  pack(rs: RenderSettings, kind: KernelKind, cam: OrbitCamera, region: FrameRegion, seed: number, guides: boolean, debugView: DebugView) {
     const f = this.f32;
     const u = this.u32;
     const path = kind === "path";
@@ -51,8 +51,7 @@ export class FrameUniforms {
     f.set([rs.sunColor[0] * sun, rs.sunColor[1] * sun, rs.sunColor[2] * sun, Math.sin(angle) ** 2], 20);
     const sky = rs.skyStrength;
     f.set([rs.skyColor[0] * sky, rs.skyColor[1] * sky, rs.skyColor[2] * sky, path ? 0 : rs.aoStrength], 24);
-    // a path pipeline never draws a debug view, even while the preview one is still building
-    u.set([region.base, region.w, region.h, path ? DebugView.NONE : rs.debugView], 28);
+    u.set([region.base, region.w, region.h, path ? DebugView.NONE : debugView], 28);
     // 1 - cos, in a form that keeps its precision for a small sun
     const k = 2 * Math.sin(angle / 2) ** 2;
     f.set(path ? [rs.maxBounces, rs.clampIndirect, guides ? 1 : 0, k] : [0, 0, 0, k], 32);

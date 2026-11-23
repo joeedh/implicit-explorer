@@ -280,7 +280,7 @@ export class RenderEditor extends simple.Editor implements CameraHost {
     }
     const v = this.view;
     const lines = [
-      v.stage === "full" ? `Samples: ${v.samples} of ${v.target}${DENOISE_TEXT[v.denoiseState]}` : `Interactive, 1/${v.scale} resolution`,
+      v.stage === "full" ? `Samples: ${v.samples} of ${v.target}${DENOISE_TEXT[v.denoiseState]}` : `Interactive${v.lowKind !== v.kind ? " preview" : ""}, 1/${v.scale} resolution`,
       `GPU time per frame: ${v.lastFrameMs.toFixed(2)} ms`,
       `Cost: ${v.est.msPerMpx !== undefined ? v.est.msPerMpx.toFixed(1) + " ms per megapixel" : "measuring"}`,
       `Shape size: ${stats.expandedSize} steps; materials: ${stats.materialSize}`,
