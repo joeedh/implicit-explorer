@@ -262,3 +262,17 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   meant to force a shader build (values live in the params buffer and don't).
 - **How to spot it next time:** make the check fail once on purpose, run deliberate-bug comparisons
   on the unmodified code too, and look at the screenshots.
+
+### Vector and color inputs go back to their defaults
+
+- **Symptom:** after opening a file, undoing some tools (New Material, for one) or Duplicate
+  Material, every vector and color typed into a node input is the default again. Numbers are fine,
+  and so are a node's own settings, such as Transform's Rotate.
+- **Cause:** path.ux's `Node._loadSockets` keeps `sock.getValue()`, copies the definition's default
+  over the property and puts the kept value back. For a vector, `getValue()` is the property's own
+  object, and `VecPropertyBase.copyTo` writes into it, so the kept value is overwritten as well.
+- **Fix:** `Vec3SocketBase.getValue` (`src/graph/sockets.ts`) returns a copy. The bytes in a saved
+  file were always right, so a file that wasn't saved again after being opened has lost nothing.
+- **How to spot it next time:** `tests/node_values.test.ts` gives every input of every node a value
+  of its own and sends it through a file, a snapshot and a duplicate. The earlier round-trip tests
+  only looked at a few numbers.
