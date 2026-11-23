@@ -1,6 +1,6 @@
 # Plan 0005: Path tracer and denoiser
 
-Status: revised after the pressure test (see the last section). Not implemented.
+Status: implemented. See Results for what changed while building it.
 
 Phase 6 of plan 0001. It builds on plans 0003 (preview renderer) and 0004 (materials).
 
@@ -86,8 +86,10 @@ ray sees the disk at full weight.
 - **Leaving a surface.** A ray starts at `P + 2 · spacing · N`, with that spacing at every
   vertex. Its first distance d0 sets a ceiling of `0.25 · d0` on the hit distance, for that
   ray. Otherwise a shape with scaled-down distances (Twist, Bend) would hit itself at once.
-- **Running out of 256 steps** counts as blocked for a bounce or shadow ray, and ends the path.
-  For the camera ray it's as today.
+- **Running out of steps** counts as blocked for a bounce or shadow ray, and ends the path.
+  Those get 384 steps. For the camera ray it's 256 and as today.
+- **Later rays overstep** by 1.6 times the distance while consecutive spheres touch. When they
+  don't, the ray goes back, and takes steps of 0.9 from there. The camera ray always does.
 - **Normals facing away** from the ray are bent to just face it.
 
 ### Fireflies
@@ -135,11 +137,11 @@ but without the temporal part:
 4. Multiply the guide color back in.
 
 - **Copied through, and left out of their neighbors' sums:** pixels that only see the sky,
-  pixels with no samples, and pixels brighter than `16 · 2^−exposure`. Without the last, the
-  sun's reflection smears.
+  pixels with no samples, and pixels whose color divided by the guide color is brighter than
+  `16 · 2^−exposure`. Without the last, the sun's reflection smears.
 - A change of exposure runs it again, and the old result shows until the new one is done.
-- Two `vec4f` buffers per pixel, allocated when first needed. If that fails, the noisy image
-  stays and the Stats panel says so.
+- Two `vec4f` working buffers per pixel and the result as three halves, 40 bytes, allocated when
+  first needed. If that fails, the noisy image stays and the Stats panel says so.
 - **One pass per frame,** and in strips when the canvas is above 2 megapixels.
 - `src/render/denoise.ts` has a `Denoiser` class per view. Its key is the seed, the total
   rounds over all tiles and the exposure. A reset, a resize or a new round drops the result or
@@ -235,8 +237,8 @@ but without the temporal part:
 5. **Blocked exhausted rays lose light** near strongly warped shapes: 0.6% in the white furnace
    of the twisted scene.
 6. **Divergence on discrete GPUs** is still unmeasured.
-7. **Memory:** 16 bytes per pixel for the image, 32 for guides and 32 for the denoiser. At 4K
-   that's about 660 MB, plus the low region.
+7. **Memory:** 16 bytes per pixel for the image, 32 for guides and 40 for the denoiser. At 4K
+   that's about 730 MB, plus the low region.
 8. **The GPU process crashed once** during the pressure test, with two GPU jobs running, one of
    them a 2970-step scene. The cause isn't known. Builds near `SIZE_LIMIT` took 25 s.
 
@@ -291,6 +293,55 @@ other programs were using the machine.
   - the analytic plane gives 0.60000
   - the smallest sun was 7 to 11% off with a dot-product disk test, and 3% noisy around the
     right value with the cross product
+
+## Results (2026-11-23)
+
+### What changed while building it
+
+- **Grazing reflections were dark.** With 256 steps and exhausted rays counting as blocked, a
+  smooth floor seen up close at 1° and 2° lost 62% and 39% of its light, and white scenes lost
+  0.45%. The oversteps and the 384 steps bring that to 9%, 2% and 0.10%. They also make 13 to
+  19% fewer evaluations in four of five scenes, for equal or less time than the 256 plain steps.
+- **The denoiser's result has its own buffer.** With two, rerunning it for a new exposure would
+  overwrite the image on screen.
+- **"Too bright" is measured on the divided color,** as in the prototype. By the pixel's own
+  brightness, the denoiser is worse than the noisy image on dark plastic: 1.15 against 0.73 at
+  64 samples.
+- **Cost estimates are weighted by dispatch size.** The timestamps are as coarse as 0.1 ms, so
+  with 16-pixel tiles a tiny dispatch could pick the tile size for the rest of the session.
+  The size is also chosen again after a resize.
+- `PipelineCache` (`src/render/pipeline_cache.ts`) holds the build states, headless and tested.
+
+### Measured, with the kernels the app runs
+
+`tools/path_check.mjs --full --self-test` passes, and each of its 13 broken kernels is caught:
+
+- white surface: within 2% at 20° and up, within 5% down to 2°, worst 9% at 1° and roughness 0.1
+- white scenes: 0.9990 matte, 0.9993 with the twisted box
+- analytic plane: 0.6000 at sun sizes of 0.05°, 1° and 10°
+- sun by light sampling, chance and both: within 0.14% of each other
+- closed room: 1.004 and 0.999 at heights 48 and 192, relative to 480; unlit rooms exactly 0
+- a lamp's light scales by ×10, ×40 and ×400 to 4 digits
+- preview and path in direct sun: within 0.3%, metals too
+- the denoiser on the GPU gives the CPU prototype's ratios within a few percent
+
+In the app (953 × 1473, Intel iGPU):
+
+- 35 ms per megapixel-sample in `open`, 260 to 340 in `room` with 8 bounces; so 256 samples of
+  `open` take 20 s, and 64 of `room` 36 to 53 s. Other programs were using the machine.
+- A 677-step scene: no dispatch over 80 ms, on a new pipeline, after orbits, and at 16, 32 and 64
+  pixel tiles. Builds took 3 to 4.4 s.
+- Frame intervals stay at 16.7 ms (median), 31 ms (95%), while `room` accumulates or orbits.
+- Checked: mode switches during and after builds, debug views in path mode, a broken shader put
+  right, denoise on and off, exposure, raising and lowering the target, a resize while
+  denoising, a 1 × 1 canvas, two views, device loss, rapid switching, an old file.
+- The preview's build time is unchanged (0 to 10%).
+
+### Still open
+
+- **Orbiting indoors in Path Trace mode is very noisy,** one sample per pixel at 1/8 resolution.
+  Risk 3's fallback, the preview kernel for the low stage, isn't built.
+- Discrete GPUs, 4K denoising and scenes near `SIZE_LIMIT` are still untested.
 
 ## Pressure test (2026-11-23)
 

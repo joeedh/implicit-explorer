@@ -212,3 +212,32 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   - **Normals** shows surface normals.
 - `await view.readPixel(x, y)` reads a pixel's accumulated value and sample count, plus
   its tile's epoch.
+
+### A hidden path.ux setting leaves its label, or never comes back
+
+- **Symptom:** hiding a widget returned by `c.prop()` leaves its label visible. Hiding a column
+  around it works once, but after showing the column again the setting is gone.
+- **Cause:** `prop()` returns the inner widget, not the one with the label. And the label
+  widget's `setCSS` copies the inline `display` of its parent, so it copies a `none`. Clearing a
+  container's inline `display` also breaks it, because path.ux sets `flex` there.
+- **Fix:** put the setting in a column inside the column that's hidden, and switch the outer one
+  between `none` and `flex` (`kindProp` in `src/editors/render_editor/render_editor.ts`).
+- **How to spot it next time:** log the inline `style` of the widgets inside the hidden one.
+
+### Path tracing: a smooth floor is dark near the horizon
+
+- **Symptom:** reflections at 1° or 2° over a plane lose much of their light. Everything else,
+  including furnaces at steeper angles, looks right.
+- **Cause:** a ray that leaves a plane at angle a gains only a factor 1 + 0.9 sin(a) of height per
+  step, so it runs out of steps, and rays that do count as blocked.
+- **Fix:** later rays get more steps and overstep (plan 0005, Results).
+- **How to spot it next time:** `node tools/path_check.mjs -v "white surface"`. Counting exhausted
+  rays as misses is not a fix: closed rooms leak.
+
+### Path tracing: checking a claim about the renderer
+
+- `tools/path_check/gpu.mjs` renders small images with the app's own kernels: `job()` takes a
+  scene in WGSL and a `patch` that edits the kernel's text, `run()` returns the mean image, the
+  denoised one and the evaluations per sample. Compare variants in rotating order, with a
+  control, since other programs share the GPU.
+- Run one GPU job at a time, and keep submits under 150 ms. The GPU process has crashed with two.

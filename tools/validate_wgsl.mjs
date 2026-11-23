@@ -4,14 +4,17 @@
  * getCompilationInfo errors. With no file arguments it checks the codegen goldens in
  * tests/golden/wgsl/, which the codegen tests keep current.
  *
- *   node tools/validate_wgsl.mjs [--port N | --profile DIR] [file.wgsl ...]
+ *   node tools/validate_wgsl.mjs [--port N | --profile DIR] [--kernel] [file.wgsl ...]
  *
- * Each module gets the params declaration the renderer would prepend. Exits 1 on any error.
+ * Each module gets the params declaration the renderer would prepend and a small entry
+ * point. With --kernel it gets the renderer's own header and kernels instead, so each is
+ * compiled twice, and the denoiser's shader is checked too. Exits 1 on any error.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectApp } from "./cdp.mjs";
+import { loadKernels } from "./kernels_bundle.mjs";
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -22,6 +25,11 @@ for (const flag of ["--port", "--profile"]) {
   if (i >= 0) {
     cdpArgs.push(...args.splice(i, 2));
   }
+}
+
+const withKernels = args.includes("--kernel");
+if (withKernels) {
+  args.splice(args.indexOf("--kernel"), 1);
 }
 
 const goldenDir = path.join(repoRoot, "tests", "golden", "wgsl");
@@ -41,15 +49,28 @@ const stub = `
   xm_sink[0] = h.d + s.roughness + s.base_color.x;
 }`;
 
-const modules = files.map((f) => ({
-  name: path.basename(f),
-  code: `${header}\n${fs.readFileSync(f, "utf8")}${stub}`,
-  expectFail: false,
-}));
+const modules = [];
+const kernels = withKernels ? await loadKernels() : undefined;
+for (const f of files) {
+  const name = path.basename(f);
+  const code = fs.readFileSync(f, "utf8");
+  if (kernels === undefined) {
+    modules.push({ name, code: `${header}\n${code}${stub}`, entries: ["xm_validate"], lines: 1, expectFail: false });
+    continue;
+  }
+  for (const kind of ["PREVIEW_KERNEL", "PATH_KERNEL"]) {
+    modules.push({ name: `${name} ${kind}`, code: `${kernels.TRACE_HEADER}${code}${kernels[kind]}`, entries: ["trace"], lines: kernels.TRACE_HEADER_LINES, expectFail: false });
+  }
+}
+if (kernels !== undefined) {
+  modules.push({ name: "denoiser", code: kernels.DENOISE_SHADER, entries: ["prepare", "filter_pass", "finish"], lines: 0, expectFail: false });
+}
 // A negative control: plain literals are const-evaluated, so this must be rejected.
 modules.push({
   name: "control: const division by zero is rejected",
   code: `${header}\nfn sdf_root(p: vec3f) -> f32 { return 1.0 / 0.0; }`,
+  entries: [],
+  lines: 1,
   expectFail: true,
 });
 
@@ -64,12 +85,14 @@ const probe = `(async (modules) => {
     const messages = info.messages.map((x) => ({ type: x.type, line: x.lineNum, text: x.message }));
     if (!m.expectFail && !messages.some((x) => x.type === "error")) {
       try {
-        await device.createComputePipelineAsync({ layout: "auto", compute: { module: mod, entryPoint: "xm_validate" } });
+        for (const entryPoint of m.entries) {
+          await device.createComputePipelineAsync({ layout: "auto", compute: { module: mod, entryPoint } });
+        }
       } catch (e) {
         messages.push({ type: "error", line: 1, text: "pipeline: " + e.message });
       }
     }
-    out.push({ name: m.name, expectFail: m.expectFail, ms: Math.round(performance.now() - t0), messages });
+    out.push({ name: m.name, lines: m.lines, expectFail: m.expectFail, ms: Math.round(performance.now() - t0), messages });
   }
   device.destroy();
   return out;
@@ -88,8 +111,7 @@ try {
     failed ||= !ok;
     console.log(`${ok ? "ok  " : "FAIL"} ${r.name} (${r.ms} ms)`);
     for (const m of r.expectFail ? [] : r.messages) {
-      // line numbers include the one-line header
-      console.log(`     ${m.type} at line ${m.line - 1}: ${m.text}`);
+      console.log(`     ${m.type} at line ${m.line - r.lines}: ${m.text}`);
     }
   }
   process.exitCode = failed ? 1 : 0;

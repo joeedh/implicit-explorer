@@ -50,7 +50,13 @@ before changing codegen, rendering, the file format or undo.
   - `scene.ts` compiles the Document and builds pipelines.
   - `view.ts` holds one canvas's tiled accumulation and display.
   - `schedule_model.ts` holds the cost model and tile picking, headless and unit tested.
-  - `kernels/` has the trace kernel and the display shader.
+  - `kernels/` has the two trace kernels (`preview.ts`, `path.ts`), what they share
+    (`common.ts`, `bsdf.ts`), and the display and denoiser shaders.
+  - `pipeline_cache.ts` tracks which kernels are built, building or failed for a scene.
+  - `denoise.ts` runs the denoiser. The path tracer's design is in
+    `docs/plans/0005-path-tracer-and-denoiser.md`.
+- After changing a kernel, run `node tools/path_check.mjs` and
+  `node tools/validate_wgsl.mjs --kernel` while the app is running.
 - `src/graph/nodes/implicit/` holds the implicit node set. Every node must stay
   1-Lipschitz: check new nodes with `node tools/lipschitz_check.mjs` while the app is
   running. Its scenes are `tests/golden/lip/*.wgsl`. A node that scales its distance
