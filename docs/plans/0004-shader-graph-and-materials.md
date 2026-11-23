@@ -255,5 +255,5 @@ All of the plan is built, in the branch `phase5-shading`.
   - Materials named `constructor` and `a_b & <c>` show and pick correctly.
 - **Not checked in the app:** the size limits (only by unit tests), and the compile time of a
   large graph with many noise calls.
-- **Seen, not changed:** ambient occlusion goes solid black where a sphere touches a plane. The
-  occlusion code is phase 4's.
+- **Seen here, fixed after:** ambient occlusion went solid black where a sphere touches a plane.
+  The occlusion code is phase 4's. See `docs/debugging.md`.

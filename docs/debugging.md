@@ -150,6 +150,17 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `tests/undo.test.ts` runs graph edits, datapath edits and a
   snapshot op in one stack and checks every step back and forward.
 
+### Solid black discs where shapes touch
+
+- **Symptom:** in the preview, a hard-edged black patch around the contact between a sphere
+  and a plane.
+- **Cause:** each ambient occlusion tap adds `height - d`. A tap that lands inside another
+  shape has a negative `d`, so it added up to twice its share and the sum clamped to black.
+- **Fix:** clamp `d` to 0 in the tap. Open surfaces and their edges don't change.
+- **How to spot it next time:** count exactly black pixels in a screenshot, or compare the
+  estimate with the exact visibility of a sphere on a plane, `1 - (1 + r^2)^-1.5` at distance
+  `r` from the contact, in units of the sphere's radius.
+
 ## Inspecting generated shaders
 
 - `window._debug.compileDocument(_appstate.document)` returns the compiled scene: `wgsl`,

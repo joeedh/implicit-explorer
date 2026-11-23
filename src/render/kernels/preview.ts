@@ -202,7 +202,8 @@ fn trace_sample(px: vec2u, round: u32) -> Shaded {
         i = 0u;
       }
     } else if (phase == PH_AO) {
-      occ += (ao_height(i) - d) * sca;
+      // a tap inside another shape has d < 0; counting that as extra occlusion gives black patches
+      occ += (ao_height(i) - max(d, 0.0)) * sca;
       sca *= 0.95;
       i++;
       if (i >= AO_TAPS) {
