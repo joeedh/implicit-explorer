@@ -1,6 +1,9 @@
-// lip: {"box":3,"limit":1,"params":[0.6963642,0.1977984,0.6898932,0,0.1227878,0.9142624,-0.3860665,0,-0.7071068,0.3535534,0.6123725,0,0.5,2,1,0.5,0.3,-0.2,0.1,0,1,1,1,0,0,0,0,0,0.8,0.8,0.8,0,0.5,0,0,0,0,0,0,0,0.5,0,0,0,0,0,0,0,1,0,0,0]}
+// lip: {"box":3,"limit":1,"params":[0.6963642,0.1977984,0.6898932,2,0.1227878,0.9142624,-0.3860665,0,-0.7071068,0.3535534,0.6123725,0,0.5,2,1,0.5,0.3,-0.2,0.1,0,1,1,1,0,0,0,0,0,0.8,0.8,0.8,0,0.5,0,0,0,0,0,0,0,0.5,0,0,0,0,0,0,0,1,0,0,0]}
 struct SdfHit {
   d: f32,
+  // d before nodes scaled it down to keep it safe to march. Ambient occlusion needs it,
+  // since a short d otherwise looks like something nearby.
+  near: f32,
   mat: u32,
   plocal: vec3f,
 }
@@ -22,7 +25,12 @@ struct Surface {
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
-  return SdfHit(1e10, 0u, p);
+  return SdfHit(1e10, 1e10, 0u, p);
+}
+
+// A distance that no node has scaled.
+fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
+  return SdfHit(d, d, 0u, p);
 }
 
 fn surface_default() -> Surface {
@@ -39,11 +47,13 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
   );
 }
 
+// The nearer one by d, but the smaller near of the two, which keeps near continuous.
 fn sdf_min(a: SdfHit, b: SdfHit) -> SdfHit {
+  let near = min(a.near, b.near);
   if (a.d <= b.d) {
-    return a;
+    return SdfHit(a.d, near, a.mat, a.plocal);
   }
-  return b;
+  return SdfHit(b.d, near, b.mat, b.plocal);
 }
 
 // Polynomial smooth min. Material and local point switch at the blend midpoint.
@@ -51,29 +61,32 @@ fn sdf_smin(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
   let kk = max(k, 1e-6);
   let h = clamp(0.5 + 0.5 * (b.d - a.d) / kk, 0.0, 1.0);
   let d = mix(b.d, a.d, h) - kk * h * (1.0 - h);
+  let near = mix(b.near, a.near, h) - kk * h * (1.0 - h);
   if (h >= 0.5) {
-    return SdfHit(d, a.mat, a.plocal);
+    return SdfHit(d, near, a.mat, a.plocal);
   }
-  return SdfHit(d, b.mat, b.plocal);
+  return SdfHit(d, near, b.mat, b.plocal);
 }
 
 fn sdf_max(a: SdfHit, b: SdfHit) -> SdfHit {
+  let near = max(a.near, b.near);
   if (a.d >= b.d) {
-    return a;
+    return SdfHit(a.d, near, a.mat, a.plocal);
   }
-  return b;
+  return SdfHit(b.d, near, b.mat, b.plocal);
 }
 
 // A minus B: where B's surface bounds the result (the cut face), B supplies the material.
 fn sdf_sub(a: SdfHit, b: SdfHit) -> SdfHit {
+  let near = max(a.near, -b.near);
   if (a.d >= -b.d) {
-    return a;
+    return SdfHit(a.d, near, a.mat, a.plocal);
   }
-  return SdfHit(-b.d, b.mat, b.plocal);
+  return SdfHit(-b.d, near, b.mat, b.plocal);
 }
 
 fn sdf_neg(a: SdfHit) -> SdfHit {
-  return SdfHit(-a.d, a.mat, a.plocal);
+  return SdfHit(-a.d, -a.near, a.mat, a.plocal);
 }
 
 fn sdf_smax(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
@@ -96,9 +109,10 @@ fn sdf_warp_step(dc: f32, k: f32, r: f32) -> f32 {
 // A warp's distance, given that its shape lies within reach of the warp's axis (which the
 // warp preserves). Outside that cylinder, the distance to it is a second lower bound, and
 // far from the axis a much larger one than the warp's own.
-fn sdf_warp(dc: f32, k: f32, r: f32, reach: f32) -> f32 {
-  let x = sdf_warp_step(dc, k, r);
-  return select(x, max(x, r - reach), dc > 0.0);
+fn sdf_warp(h: SdfHit, k: f32, r: f32, reach: f32) -> SdfHit {
+  let x = sdf_warp_step(h.d, k, r);
+  let d = select(x, max(x, r - reach), h.d > 0.0);
+  return SdfHit(d, select(h.near, max(h.near, d), h.d > 0.0), h.mat, h.plocal);
 }
 
 fn sdf_nearer(a: SdfHit, b: SdfHit) -> SdfHit {
@@ -141,14 +155,14 @@ fn s_1(p: vec3f) -> SdfHit {
   let t2 = max(params[5].xyz, vec3f(0.0));
   let t3 = clamp(params[6].x, 0.0, min(t2.x, min(t2.y, t2.z)));
   let t4 = abs(p) - t2 + vec3f(t3);
-  let t5 = SdfHit(length(max(t4, vec3f(0.0))) + min(max(t4.x, max(t4.y, t4.z)), 0.0) - t3, 0u, p);
+  let t5 = sdf_hit(length(max(t4, vec3f(0.0))) + min(max(t4.x, max(t4.y, t4.z)), 0.0) - t3, p);
   return t5;
 }
 
 fn sdf_root(p: vec3f) -> SdfHit {
   let t0 = (mat3x3f(params[0].xyz, params[1].xyz, params[2].xyz) * (p - params[4].xyz)) * params[3].xyz;
   let h6 = s_1(t0);
-  let t7 = SdfHit(h6.d * params[3].w, h6.mat, h6.plocal);
+  let t7 = SdfHit(h6.d * params[3].w, h6.near * params[0].w, h6.mat, h6.plocal);
   return t7;
 }
 

@@ -53,7 +53,8 @@ before changing codegen, rendering, the file format or undo.
   - `kernels/` has the trace kernel and the display shader.
 - `src/graph/nodes/implicit/` holds the implicit node set. Every node must stay
   1-Lipschitz: check new nodes with `node tools/lipschitz_check.mjs` while the app is
-  running. Its scenes are `tests/golden/lip/*.wgsl`.
+  running. Its scenes are `tests/golden/lip/*.wgsl`. A node that scales its distance
+  down to get there calls `ctx.scalesDistance()` and passes the unscaled one as `SdfHit.near`.
 - `src/graph/nodes/shader/` holds the shader node set. After changing the noise WGSL, run
   `node tools/noise_check.mjs` while the app is running.
 - `src/graph/` is the node-graph layer, headless so tests can import it. It holds:

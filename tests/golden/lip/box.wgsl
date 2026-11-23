@@ -1,6 +1,9 @@
 // lip: {"box":2,"limit":1,"params":[0.8,0.5,0.3,0,0.1,0,0,0,0.8,0.8,0.8,0,0.5,0,0,0,0,0,0,0,0.5,0,0,0,0,0,0,0,1,0,0,0]}
 struct SdfHit {
   d: f32,
+  // d before nodes scaled it down to keep it safe to march. Ambient occlusion needs it,
+  // since a short d otherwise looks like something nearby.
+  near: f32,
   mat: u32,
   plocal: vec3f,
 }
@@ -22,7 +25,12 @@ struct Surface {
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
-  return SdfHit(1e10, 0u, p);
+  return SdfHit(1e10, 1e10, 0u, p);
+}
+
+// A distance that no node has scaled.
+fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
+  return SdfHit(d, d, 0u, p);
 }
 
 fn surface_default() -> Surface {
@@ -39,6 +47,7 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
   );
 }
 
+// The nearer one by d, but the smaller near of the two, which keeps near continuous.
 fn sdf_min(a: SdfHit, b: SdfHit) -> SdfHit {
   if (a.d <= b.d) {
     return a;
@@ -51,10 +60,11 @@ fn sdf_smin(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
   let kk = max(k, 1e-6);
   let h = clamp(0.5 + 0.5 * (b.d - a.d) / kk, 0.0, 1.0);
   let d = mix(b.d, a.d, h) - kk * h * (1.0 - h);
+  let near = d;
   if (h >= 0.5) {
-    return SdfHit(d, a.mat, a.plocal);
+    return SdfHit(d, near, a.mat, a.plocal);
   }
-  return SdfHit(d, b.mat, b.plocal);
+  return SdfHit(d, near, b.mat, b.plocal);
 }
 
 fn sdf_max(a: SdfHit, b: SdfHit) -> SdfHit {
@@ -69,11 +79,11 @@ fn sdf_sub(a: SdfHit, b: SdfHit) -> SdfHit {
   if (a.d >= -b.d) {
     return a;
   }
-  return SdfHit(-b.d, b.mat, b.plocal);
+  return sdf_neg(b);
 }
 
 fn sdf_neg(a: SdfHit) -> SdfHit {
-  return SdfHit(-a.d, a.mat, a.plocal);
+  return SdfHit(-a.d, -a.near, a.mat, a.plocal);
 }
 
 fn sdf_smax(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
@@ -96,9 +106,10 @@ fn sdf_warp_step(dc: f32, k: f32, r: f32) -> f32 {
 // A warp's distance, given that its shape lies within reach of the warp's axis (which the
 // warp preserves). Outside that cylinder, the distance to it is a second lower bound, and
 // far from the axis a much larger one than the warp's own.
-fn sdf_warp(dc: f32, k: f32, r: f32, reach: f32) -> f32 {
-  let x = sdf_warp_step(dc, k, r);
-  return select(x, max(x, r - reach), dc > 0.0);
+fn sdf_warp(h: SdfHit, k: f32, r: f32, reach: f32) -> SdfHit {
+  let x = sdf_warp_step(h.d, k, r);
+  let d = select(x, max(x, r - reach), h.d > 0.0);
+  return SdfHit(d, select(h.near, max(h.near, d), h.d > 0.0), h.mat, h.plocal);
 }
 
 fn sdf_nearer(a: SdfHit, b: SdfHit) -> SdfHit {
@@ -141,7 +152,7 @@ fn sdf_root(p: vec3f) -> SdfHit {
   let t0 = max(params[0].xyz, vec3f(0.0));
   let t1 = clamp(params[1].x, 0.0, min(t0.x, min(t0.y, t0.z)));
   let t2 = abs(p) - t0 + vec3f(t1);
-  let t3 = SdfHit(length(max(t2, vec3f(0.0))) + min(max(t2.x, max(t2.y, t2.z)), 0.0) - t1, 0u, p);
+  let t3 = sdf_hit(length(max(t2, vec3f(0.0))) + min(max(t2.x, max(t2.y, t2.z)), 0.0) - t1, p);
   return t3;
 }
 

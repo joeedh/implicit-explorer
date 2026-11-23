@@ -127,6 +127,7 @@ fn trace_sample(px: vec2u, round: u32) -> Shaded {
   var P = ro;
   var N = vec3f(0.0);
   var neps = 1e-4;
+  var grad = 1.0;
   var mat = 0u;
   var plocal = vec3f(0.0);
   var shadow = 1.0;
@@ -178,6 +179,7 @@ fn trace_sample(px: vec2u, round: u32) -> Shaded {
       i++;
       if (i >= 4u) {
         let l = length(N);
+        grad = clamp(l / (4.0 * neps), 1e-3, 1.0);
         N = select(-rd, N / max(l, 1e-30), l > 1e-20);
         sorigin = P + N * (2.0 * neps);
         i = 0u;
@@ -202,8 +204,10 @@ fn trace_sample(px: vec2u, round: u32) -> Shaded {
         i = 0u;
       }
     } else if (phase == PH_AO) {
-      // a tap inside another shape has d < 0; counting that as extra occlusion gives black patches
-      occ += (ao_height(i) - max(d, 0.0)) * sca;
+      // the slope at the hit undoes a scaled-down d, but only as far as the unscaled near. A tap
+      // inside another shape is negative; counting that as extra occlusion gives black patches.
+      let clear = max(min(h.near, d / grad), 0.0);
+      occ += max(ao_height(i) - clear, 0.0) * sca;
       sca *= 0.95;
       i++;
       if (i >= AO_TAPS) {

@@ -1,5 +1,8 @@
 struct SdfHit {
   d: f32,
+  // d before nodes scaled it down to keep it safe to march. Ambient occlusion needs it,
+  // since a short d otherwise looks like something nearby.
+  near: f32,
   mat: u32,
   plocal: vec3f,
 }
@@ -21,7 +24,12 @@ struct Surface {
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
-  return SdfHit(1e10, 0u, p);
+  return SdfHit(1e10, 1e10, 0u, p);
+}
+
+// A distance that no node has scaled.
+fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
+  return SdfHit(d, d, 0u, p);
 }
 
 fn surface_default() -> Surface {
@@ -38,11 +46,13 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
   );
 }
 
+// The nearer one by d, but the smaller near of the two, which keeps near continuous.
 fn sdf_min(a: SdfHit, b: SdfHit) -> SdfHit {
+  let near = min(a.near, b.near);
   if (a.d <= b.d) {
-    return a;
+    return SdfHit(a.d, near, a.mat, a.plocal);
   }
-  return b;
+  return SdfHit(b.d, near, b.mat, b.plocal);
 }
 
 // Polynomial smooth min. Material and local point switch at the blend midpoint.
@@ -50,29 +60,32 @@ fn sdf_smin(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
   let kk = max(k, 1e-6);
   let h = clamp(0.5 + 0.5 * (b.d - a.d) / kk, 0.0, 1.0);
   let d = mix(b.d, a.d, h) - kk * h * (1.0 - h);
+  let near = mix(b.near, a.near, h) - kk * h * (1.0 - h);
   if (h >= 0.5) {
-    return SdfHit(d, a.mat, a.plocal);
+    return SdfHit(d, near, a.mat, a.plocal);
   }
-  return SdfHit(d, b.mat, b.plocal);
+  return SdfHit(d, near, b.mat, b.plocal);
 }
 
 fn sdf_max(a: SdfHit, b: SdfHit) -> SdfHit {
+  let near = max(a.near, b.near);
   if (a.d >= b.d) {
-    return a;
+    return SdfHit(a.d, near, a.mat, a.plocal);
   }
-  return b;
+  return SdfHit(b.d, near, b.mat, b.plocal);
 }
 
 // A minus B: where B's surface bounds the result (the cut face), B supplies the material.
 fn sdf_sub(a: SdfHit, b: SdfHit) -> SdfHit {
+  let near = max(a.near, -b.near);
   if (a.d >= -b.d) {
-    return a;
+    return SdfHit(a.d, near, a.mat, a.plocal);
   }
-  return SdfHit(-b.d, b.mat, b.plocal);
+  return SdfHit(-b.d, near, b.mat, b.plocal);
 }
 
 fn sdf_neg(a: SdfHit) -> SdfHit {
-  return SdfHit(-a.d, a.mat, a.plocal);
+  return SdfHit(-a.d, -a.near, a.mat, a.plocal);
 }
 
 fn sdf_smax(a: SdfHit, b: SdfHit, k: f32) -> SdfHit {
@@ -95,9 +108,10 @@ fn sdf_warp_step(dc: f32, k: f32, r: f32) -> f32 {
 // A warp's distance, given that its shape lies within reach of the warp's axis (which the
 // warp preserves). Outside that cylinder, the distance to it is a second lower bound, and
 // far from the axis a much larger one than the warp's own.
-fn sdf_warp(dc: f32, k: f32, r: f32, reach: f32) -> f32 {
-  let x = sdf_warp_step(dc, k, r);
-  return select(x, max(x, r - reach), dc > 0.0);
+fn sdf_warp(h: SdfHit, k: f32, r: f32, reach: f32) -> SdfHit {
+  let x = sdf_warp_step(h.d, k, r);
+  let d = select(x, max(x, r - reach), h.d > 0.0);
+  return SdfHit(d, select(h.near, max(h.near, d), h.d > 0.0), h.mat, h.plocal);
 }
 
 fn sdf_nearer(a: SdfHit, b: SdfHit) -> SdfHit {
@@ -147,14 +161,16 @@ fn sdf_root(p: vec3f) -> SdfHit {
   let e0_h7 = pow(abs(xm_rt(0.0)), (-xm_rt(1.0)));
   let e0_h8 = xm_mod1(xm_rt(1.0), xm_rt(0.0));
   let e0_h9 = log(max(xm_rt(0.0), 1e-30));
-  let t1 = ((((((((((length(p) - e0_h0) - e0_h1) - e0_h2) - e0_h3) - e0_h4) - e0_h5) - e0_h6) - e0_h7) - e0_h8) - e0_h9) / max(params[1].x, 1e-3);
-  let t2 = SdfHit(t1, 0u, p);
-  return t2;
+  let t1 = max(params[1].x, 1e-3);
+  let t2 = ((((((((((length(p) - e0_h0) - e0_h1) - e0_h2) - e0_h3) - e0_h4) - e0_h5) - e0_h6) - e0_h7) - e0_h8) - e0_h9);
+  let t3 = t2 / t1;
+  let t4 = SdfHit(t3, t2 / min(t1, 1.0), 0u, p);
+  return t4;
 }
 
 fn material_1(si: ShadeInput) -> Surface {
-  let t3 = Surface(clamp(params[2].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[3].x, 0.0, 1.0), clamp(params[4].x, 0.0, 1.0), max(params[6].xyz, vec3f(0.0)) * max(params[7].x, 0.0), clamp(params[5].x, 0.0, 1.0));
-  return t3;
+  let t5 = Surface(clamp(params[2].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[3].x, 0.0, 1.0), clamp(params[4].x, 0.0, 1.0), max(params[6].xyz, vec3f(0.0)) * max(params[7].x, 0.0), clamp(params[5].x, 0.0, 1.0));
+  return t5;
 }
 
 fn eval_material(id: u32, si: ShadeInput) -> Surface {

@@ -74,6 +74,12 @@ export interface EmitContext {
    */
   cost(n: number): void;
 
+  /**
+   * Says this node's distance is smaller than its real one, to keep it safe to march, so
+   * SdfHit.near differs from d. The combine operators only track near in scenes that say so.
+   */
+  scalesDistance(): void;
+
   /** The ids of the document's materials. */
   readonly materialIds: ReadonlySet<number>;
 

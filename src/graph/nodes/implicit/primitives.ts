@@ -10,7 +10,7 @@ import { ImplicitNode } from "./base.js";
  */
 
 function hit(ctx: EmitContext, d: string): EmitOutputs {
-  return { shape: ctx.temp(`SdfHit(${d}, 0u, ${ctx.p})`) };
+  return { shape: ctx.temp(`sdf_hit(${d}, ${ctx.p})`) };
 }
 
 export class ImpSphere extends ImplicitNode {

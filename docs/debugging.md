@@ -161,6 +161,24 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   estimate with the exact visibility of a sphere on a plane, `1 - (1 + r^2)^-1.5` at distance
   `r` from the contact, in units of the sphere's radius.
 
+### Twisted, displaced or stretched shapes too dark in the preview
+
+- **Symptom:** open faces of a box twisted 90 degrees per unit got 42 to 50% of the ambient
+  light.
+- **Cause:** these nodes divide the distance to keep it safe to march. The occlusion taps read
+  a short distance as something nearby.
+- **Fix:** `SdfHit.near` carries the distance before that scaling, and the tap uses
+  `min(near, d / slope)`, with the slope measured by the normal taps. Codegen tracks `near`
+  only in scenes that call `EmitContext.scalesDistance()`.
+- **How to spot it next time:** set the sun's strength to 0 and divide the pixel with AO
+  Strength 1 by the same pixel with 0. An open face should read about 1.
+- **What didn't work:**
+  - Dividing by the slope alone lightens smooth-union fillets, whose slope is below 1 too.
+  - Carrying the scale instead of the distance draws bands where the nearest shape changes.
+- **Cost:** timed in alternating GPU dispatches, with the old code a second time as a control.
+  About 9% per evaluation where it's used and none where it isn't. The frame stats in the app
+  were too noisy to see it.
+
 ## Inspecting generated shaders
 
 - `window._debug.compileDocument(_appstate.document)` returns the compiled scene: `wgsl`,

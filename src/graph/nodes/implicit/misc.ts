@@ -40,7 +40,7 @@ export class ImpSetMaterial extends ImplicitNode {
     if (id !== 0 && !ctx.materialIds.has(id)) {
       ctx.warn(`There is no material with id ${id}; the first material is used instead`);
     }
-    return { shape: ctx.temp(`SdfHit(${h}.d, u32(max(${ctx.param("material")}, 0.0)), ${ctx.p})`) };
+    return { shape: ctx.temp(`SdfHit(${h}.d, ${h}.near, u32(max(${ctx.param("material")}, 0.0)), ${ctx.p})`) };
   }
 }
 nodegraph.registerNodeType(ImpSetMaterial);
@@ -88,7 +88,9 @@ export class ImpDisplace extends ImplicitNode {
   override emit(ctx: EmitContext): EmitOutputs {
     const h = ctx.input("shape");
     const l = `(1.0 + max(${ctx.param("steepness")}, 0.0))`;
-    return { shape: ctx.temp(`SdfHit((${h}.d + ${ctx.input("amount")}) / ${l}, ${h}.mat, ${h}.plocal)`) };
+    ctx.scalesDistance();
+    const amount = ctx.temp(ctx.input("amount"));
+    return { shape: ctx.temp(`SdfHit((${h}.d + ${amount}) / ${l}, ${h}.near + ${amount}, ${h}.mat, ${h}.plocal)`) };
   }
 }
 nodegraph.registerNodeType(ImpDisplace);

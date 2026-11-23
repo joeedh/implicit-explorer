@@ -139,6 +139,8 @@ class Compiler {
   readonly scopes: Scope[] = [];
   /** Chunks asked for by EmitContext.helper. */
   readonly helpers = new Map<string, string>();
+  /** Whether any node called EmitContext.scalesDistance. */
+  scaled = false;
   paramCount = 0;
   private counter = 0;
 
@@ -315,6 +317,9 @@ class Compiler {
       cost: (n) => {
         scope.emissions += n;
       },
+      scalesDistance: () => {
+        this.scaled = true;
+      },
       materialIds: this.materialIds,
       error: (message) => this.message(node, message),
       warn: (message) => this.message(node, message, true),
@@ -435,7 +440,7 @@ export function compileScene(input: SceneInput): CompiledScene {
 
   // sorted, so the order nodes are visited in doesn't change the hash
   const helpers = [...c.helpers].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, wgsl]) => wgsl);
-  const lines: Line[] = [prelude(), ...helpers]
+  const lines: Line[] = [prelude(c.scaled), ...helpers]
     .join("\n")
     .split("\n")
     .map((text) => ({ text, node: undefined }));

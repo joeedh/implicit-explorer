@@ -6,12 +6,14 @@ import { restoreDocument, snapshotDocument } from "../src/core/file/snapshot.js"
 import { compileDocument, compileScene, readNodeProp, SIZE_LIMIT } from "../src/graph/codegen/index.js";
 import { add, emptyDoc, errors, golden, link, params } from "./helpers.js";
 import {
+  ImpDisplace,
   ImpExpr,
   ImpOutput,
   ImpSetMaterial,
   ImpSmoothUnion,
   ImpSphere,
   ImpTransform,
+  ImpTwist,
   ImpUnion,
   MathValue,
   ShdExpr,
@@ -56,6 +58,27 @@ describe("codegen", () => {
 
     const line = scene.wgsl.split("\n").findIndex((l) => l.includes("length(p)")) + 1;
     expect(scene.lineNodes[line]).toBe(sphere);
+  });
+
+  it("tracks the unscaled distance only in scenes that scale it", () => {
+    const tracks = (doc: Document) => compileDocument(doc).wgsl.includes("let near = min(a.near, b.near);");
+    const { doc, g, sphere, xf, mat } = basicScene();
+    expect(tracks(doc)).toBe(false);
+    xf.props.scale.setValue([2, 2, -2] as never);
+    expect(tracks(doc)).toBe(false);
+    xf.props.scale.setValue([2, 1, 2] as never);
+    expect(tracks(doc)).toBe(true);
+    xf.props.scale.setValue([1, 1, 1] as never);
+    expect(tracks(doc)).toBe(false);
+    for (const node of [new ImpTwist(), new ImpDisplace()]) {
+      add(g, node);
+      link(g, sphere, "shape", node, "shape");
+      link(g, node, "shape", xf, "shape");
+      expect(tracks(doc)).toBe(true);
+      link(g, sphere, "shape", xf, "shape");
+      expect(tracks(doc)).toBe(false);
+    }
+    link(g, xf, "shape", mat, "shape");
   });
 
   it("hashes code, not positions or values", () => {

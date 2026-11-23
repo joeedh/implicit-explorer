@@ -239,13 +239,17 @@ implicit.ExprNodeBase {
     });
 
     if (out === "sdf") {
-      const d = ctx.temp(`${result} / max(${ctx.param("lipschitz")}, 1e-3)`);
+      ctx.scalesDistance();
+      const l = ctx.temp(`max(${ctx.param("lipschitz")}, 1e-3)`);
+      const r = ctx.temp(result);
+      const d = ctx.temp(`${r} / ${l}`);
+      const near = `${r} / min(${l}, 1.0)`;
       // material and local point come from the shape input nearest the surface
       let nearest = hits[0];
       for (const h of hits.slice(1)) {
         nearest = ctx.temp(`sdf_nearer(${nearest}, ${h})`);
       }
-      const hit = nearest !== undefined ? `SdfHit(${d}, ${nearest}.mat, ${nearest}.plocal)` : `SdfHit(${d}, 0u, ${ctx.p})`;
+      const hit = nearest !== undefined ? `SdfHit(${d}, ${near}, ${nearest}.mat, ${nearest}.plocal)` : `SdfHit(${d}, ${near}, 0u, ${ctx.p})`;
       return { result: ctx.temp(hit) };
     }
     return { result: ctx.temp(size === 1 && out !== "float" ? `vec3f(${result})` : result) };

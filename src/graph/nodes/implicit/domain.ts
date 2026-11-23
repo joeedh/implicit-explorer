@@ -60,17 +60,26 @@ export class ImpTransform extends ImplicitNode {
   }
 
   override emit(ctx: EmitContext): EmitOutputs {
-    // Packed: the rows of R as mat3 columns (giving R^T), then 1/scale and the distance factor.
+    // Packed: the rows of R as mat3 columns (giving R^T), then 1/scale and the distance factor,
+    // the smallest scale. The first row's w is the largest, for the unscaled distance.
     const i = ctx.packed(4, () => {
       const scale = Array.from(ctx.read("scale") as ArrayLike<number>);
       const safe = scale.map((s) => (s < 0 ? -1 : 1) * Math.max(Math.abs(s), 1e-4));
       const minScale = Math.min(...safe.map(Math.abs));
-      return [...rotationRows(Array.from(ctx.read("rotate") as ArrayLike<number>)), ...safe.map((s) => 1 / s), minScale];
+      const rows = rotationRows(Array.from(ctx.read("rotate") as ArrayLike<number>));
+      rows[3] = Math.max(...safe.map(Math.abs));
+      return [...rows, ...safe.map((s) => 1 / s), minScale];
     });
+    // A uniform scale leaves near and d alike. Whether it's uniform is part of the code.
+    const sizes = Array.from(ctx.read("scale") as ArrayLike<number>).map(Math.abs);
+    const uniform = sizes.every((v) => v === sizes[0]);
+    if (!uniform) {
+      ctx.scalesDistance();
+    }
     const local = `(mat3x3f(params[${i}].xyz, params[${i + 1}].xyz, params[${i + 2}].xyz) * (${ctx.p} - ${ctx.input("translate")})) * params[${i + 3}].xyz`;
     const q = ctx.temp(local);
     const h = ctx.sdfAt("shape", q);
-    return { shape: ctx.temp(`SdfHit(${h}.d * params[${i + 3}].w, ${h}.mat, ${h}.plocal)`) };
+    return { shape: ctx.temp(`SdfHit(${h}.d * params[${i + 3}].w, ${h}.near * params[${uniform ? i + 3 : i}].w, ${h}.mat, ${h}.plocal)`) };
   }
 }
 nodegraph.registerNodeType(ImpTransform);
@@ -172,8 +181,8 @@ export class ImpTwist extends ImplicitNode {
     const s = ctx.temp(`sin(${k} * ${p}.y)`);
     const h = ctx.sdfAt("shape", ctx.temp(`vec3f(${c} * ${p}.x - ${s} * ${p}.z, ${p}.y, ${s} * ${p}.x + ${c} * ${p}.z)`));
     // The Jacobian's norm, u + sqrt(1 + u^2) with u = |k| r / 2, is at most 1 + |k| r.
-    const d = `sdf_warp(${h}.d, abs(${k}), length(${p}.xz), max(${ctx.param("reach")}, 0.0))`;
-    return { shape: ctx.temp(`SdfHit(${d}, ${h}.mat, ${h}.plocal)`) };
+    ctx.scalesDistance();
+    return { shape: ctx.temp(`sdf_warp(${h}, abs(${k}), length(${p}.xz), max(${ctx.param("reach")}, 0.0))`) };
   }
 }
 nodegraph.registerNodeType(ImpTwist);
@@ -199,8 +208,8 @@ export class ImpBend extends ImplicitNode {
     const s = ctx.temp(`sin(${k} * ${p}.x)`);
     const h = ctx.sdfAt("shape", ctx.temp(`vec3f(${c} * ${p}.x - ${s} * ${p}.y, ${s} * ${p}.x + ${c} * ${p}.y, ${p}.z)`));
     // The Jacobian is R * [[1 - k y, 0], [k x, 1]], so its norm is at most 1 + |k| r.
-    const d = `sdf_warp(${h}.d, abs(${k}), length(${p}.xy), max(${ctx.param("reach")}, 0.0))`;
-    return { shape: ctx.temp(`SdfHit(${d}, ${h}.mat, ${h}.plocal)`) };
+    ctx.scalesDistance();
+    return { shape: ctx.temp(`sdf_warp(${h}, abs(${k}), length(${p}.xy), max(${ctx.param("reach")}, 0.0))`) };
   }
 }
 nodegraph.registerNodeType(ImpBend);
