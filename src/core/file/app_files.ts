@@ -150,8 +150,10 @@ export function installFiles(state: AppState): FileIO {
         .mayClose()
         .catch((e) => {
           console.error(e);
-          return true;
+          return host.askCloseAnyway("Something went wrong while closing.");
         })
+        // the window must be closable whatever happens
+        .catch(() => true)
         .then((ok) => {
           asking = false;
           if (ok) {

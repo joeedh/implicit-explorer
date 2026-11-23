@@ -1,4 +1,5 @@
 import { AppState } from "./core/app.js";
+import { openSample } from "./core/file/app_files.js";
 import "./core/ops/material_ops.js";
 import { applyTheme } from "./theme/theme.js";
 import { makeDarkIconSheet } from "./theme/icons.js";
@@ -27,6 +28,7 @@ export async function start() {
     kickRender: () => getRenderer().kick(),
     gpuDevice: () => getRenderer().device(),
     nodeClass: (typeName: string) => nodegraph.getNodeClass(typeName),
+    openSample: (name: string) => openSample(state.files, name),
   };
   state.start({
     iconsheet,

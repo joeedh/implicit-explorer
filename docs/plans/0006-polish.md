@@ -1,6 +1,6 @@
 # Plan 0006: Polish (phase 7)
 
-Status: pressure-tested and revised (see the last section). In progress: steps 1 and 2 are done.
+Status: pressure-tested and revised (see the last section). In progress: steps 1 to 3 are done.
 
 ## Goal
 
@@ -185,7 +185,7 @@ views, the denoiser.
 
 1. Moving preview fixes (done)
 2. Files and the menu bar (done)
-3. Samples and their smoke test
+3. Samples and their smoke test (done)
 4. Docs
 5. Performance pass
 6. Upstream hooks (branch only, until approved)
@@ -244,7 +244,8 @@ A fresh agent attacked the draft, in the code and in the running app.
 
 ### Not verified
 
-- `cancel` with `nwsaveas`. It needs the native dialog, which can't be driven over CDP.
+- `cancel` with `nwsaveas`, which needs the native dialog and can't be driven over CDP. The user
+  tried the dialogs by hand after step 2, and they work.
 - NW.js's `close` event was tested in step 2 and works.
 
 ## Results
@@ -260,3 +261,18 @@ A fresh agent attacked the draft, in the code and in the running app.
   removing the extra ones left a gap. The menu bar shows no notes, which pushed the menus aside.
 - **Not done:** flushing an open group definition before a save. An edit inside one can make the
   document look unsaved again when the definition is left.
+
+### Step 3: samples
+
+- **Found on the way:** vector and color inputs were lost on load, undo and Duplicate Material. It
+  was found by comparing each file with what its builder makes. See `docs/debugging.md`. The app has
+  a workaround; path.ux needs the fix too, which joins the branch of step 6.
+- **Frame all** stopped at a scale of 0.2 and was off center past it. It now goes down to 0.1 and
+  stays centered. At 0.1, two nodes of `materials` and two of `room` are still outside.
+- **Tests:** `tests/samples.test.ts` checks that each file compiles without messages and matches its
+  builder, and that the old files in `tests/fixtures/` load with their values.
+- `tools/smoke_samples.mjs` passes for all seven, in both modes. Coverage is measured in the Normals
+  debug view, where the sky is one color. The images were also looked at.
+- In `room`, the preview is nearly black, because only the path tracer sees the ceiling's light.
+  The sample opens in Path Trace mode.
+- Opening one doesn't mark the document as changed.

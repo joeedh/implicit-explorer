@@ -36,6 +36,9 @@ before changing codegen, rendering, the file format or undo.
   holds the file format, undo snapshots and the unknown-class placeholder.
   `src/core/undo.ts` has `DocumentToolOp`, the snapshot-undo base for tools that edit
   the Document.
+- `samples/*.implicit` are written by `node tools/make_samples.mjs` from `src/samples/scenes.ts`,
+  which the app doesn't bundle. `node tools/smoke_samples.mjs` renders them all in the running app.
+  Never regenerate `tests/fixtures/`: they stand for users' old files.
 - `src/core/file/file_io.ts` has New, Open and Save, headless. They are plain functions and not
   ToolOps on purpose (`docs/plans/0006-polish.md`). `app_files.ts` connects them to the dialogs,
   keys and window; `src/core/menus.ts` has the menu bar.

@@ -307,9 +307,10 @@ export abstract class GraphEditor extends NodeEditor {
       y1 = Math.max(y1, n.pos[1] + h);
     }
     const margin = 40;
-    const scale = Math.min(1, (rect.width - margin * 2) / (x1 - x0), (rect.height - margin * 2) / (y1 - y0));
+    const fit = Math.min(1, (rect.width - margin * 2) / (x1 - x0), (rect.height - margin * 2) / (y1 - y0));
+    const scale = Math.max(fit, t.minScale);
     const pan: [number, number] = [rect.width / 2 - ((x0 + x1) / 2) * scale, rect.height / 2 - ((y0 + y1) / 2) * scale];
-    this.view.panzoom.setTransform(Math.max(scale, 0.2), pan);
+    this.view.panzoom.setTransform(scale, pan);
   }
 
   /**
