@@ -285,4 +285,19 @@ A fresh agent attacked the draft, in the code and in the running app.
   `tests/node_reference.test.ts` fails when it's out of date or a tooltip is missing.
 - `tests/docs.test.ts` checks the links, the sample and function lists, the example script, and the
   files that `CLAUDE.md` and the architecture page name.
-- The path.ux fix for vector inputs is PR #22.
+- The path.ux fix for vector inputs is PR #22, merged on 2026-11-23.
+
+### Step 5: performance, graph UI
+
+Done in path.ux (`documentation/plans/node-editor-large-graphs.md`, branch
+`implicit-explorer/lazy-node-editors`) and path-controller. Not merged yet. The app opts in with
+`view.lazyEditors = true` on the local branch `phase7-lazy-editors`.
+
+- 226 nodes: shown in 0.24 to 0.38 s instead of 4.5 to 5.6 s, so the target of 2 s is met. The value
+  editors in the view follow within 1.5 s.
+- Panning takes 17 to 20 ms per frame instead of 60 to 141.
+- A sync after an edit takes about 10 ms instead of 240. An idle editor no longer syncs. It did so
+  about once every 2 s, and that was a bug in the path watcher.
+- Still slow: 1,000 nodes panned fully zoomed out, at 160 to 220 ms per frame.
+- The other items (tiles of heavy scenes, stalls while orbiting, measuring the renderer again) are
+  still to do.
