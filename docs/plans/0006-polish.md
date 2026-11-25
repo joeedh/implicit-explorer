@@ -265,8 +265,8 @@ A fresh agent attacked the draft, in the code and in the running app.
 ### Step 3: samples
 
 - **Found on the way:** vector and color inputs were lost on load, undo and Duplicate Material. It
-  was found by comparing each file with what its builder makes. See `docs/debugging.md`. The app has
-  a workaround; path.ux needs the fix too, which joins the branch of step 6.
+  was found by comparing each file with what its builder makes. See `docs/debugging.md`. The app had
+  a workaround until path.ux PR #22 fixed it.
 - **Frame all** stopped at a scale of 0.2 and was off center past it. It now goes down to 0.1 and
   stays centered. At 0.1, two nodes of `materials` and two of `room` are still outside.
 - **Tests:** `tests/samples.test.ts` checks that each file compiles without messages and matches its

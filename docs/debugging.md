@@ -271,8 +271,9 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **Cause:** path.ux's `Node._loadSockets` keeps `sock.getValue()`, copies the definition's default
   over the property and puts the kept value back. For a vector, `getValue()` is the property's own
   object, and `VecPropertyBase.copyTo` writes into it, so the kept value is overwritten as well.
-- **Fix:** `Vec3SocketBase.getValue` (`src/graph/sockets.ts`) returns a copy. The bytes in a saved
-  file were always right, so a file that wasn't saved again after being opened has lost nothing.
+- **Fix:** joeedh/path.ux#22. Until that was merged, `Vec3SocketBase.getValue` returned a copy. The
+  bytes in a saved file were always right, so a file that wasn't saved again after being opened has
+  lost nothing.
 - **How to spot it next time:** `tests/node_values.test.ts` gives every input of every node a value
   of its own and sends it through a file, a snapshot and a duplicate. The earlier round-trip tests
   only looked at a few numbers.

@@ -81,16 +81,6 @@ class Vec3SocketBase<T extends "vec3" | "color"> extends nodegraph.NodeSocketBas
     hideDefault(this.defaultProp, dir, opts);
   }
 
-  /**
-   * A copy of the value. Loading a node keeps this value, writes the definition's default into
-   * the property and puts the value back. With the property's own vector, that would keep the
-   * default and lose what the user set.
-   */
-  override getValue(): Vector3 | undefined {
-    const v = super.getValue();
-    return v === undefined ? undefined : new Vector3(v);
-  }
-
   protected override canCoerceFrom(type: string): boolean {
     return canCoerceWire(type, this.type);
   }
