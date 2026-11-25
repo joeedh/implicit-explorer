@@ -25,6 +25,16 @@ function graphAt(ctx: GraphContext, path: string): nodegraph.Graph | undefined {
   }
 }
 
+const NO_OUTPUT: EditVerdict = { ok: false, reason: "Output nodes can't go inside a group" };
+
+function isOutput(node: nodegraph.Node | undefined): boolean {
+  return node !== undefined && (node.constructor as typeof AppNode).outputOf !== undefined;
+}
+
+function inDefinition(graph: nodegraph.Graph | undefined): boolean {
+  return graph !== undefined && nodegraph.definitionOfSubgraph(graph) !== undefined;
+}
+
 /** Whether a link src → dst would close a loop, following links through groups. */
 function closesCycle(src: nodegraph.Node, dst: nodegraph.Node): boolean {
   const seen = new Set<nodegraph.Node>();
@@ -101,8 +111,8 @@ export class FamilyDelegate implements NodeGraphDelegate {
       return { ok: false, reason: `That node belongs in the ${nodeFamilyOf(cls)} graph` };
     }
     const graph = graphAt(ctx, graphPath);
-    if ((cls as unknown as typeof AppNode).outputOf !== undefined && graph !== undefined && nodegraph.definitionOfSubgraph(graph) !== undefined) {
-      return { ok: false, reason: "Output nodes can't go inside a group" };
+    if ((cls as unknown as typeof AppNode).outputOf !== undefined && inDefinition(graph)) {
+      return NO_OUTPUT;
     }
     return { ok: true };
   }
@@ -120,6 +130,15 @@ export class FamilyDelegate implements NodeGraphDelegate {
           return { ok: false, reason: "Groups here can't have a socket of that type" };
         }
         return { ok: true };
+      }
+      case "createGroup": {
+        const graph = graphAt(ctx, edit.graphPath);
+        return edit.nodeIds.some((id) => isOutput(graph?.nodeIdMap.get(id))) ? NO_OUTPUT : { ok: true };
+      }
+      case "duplicateNode": {
+        // only an old file has an output node inside a group
+        const graph = graphAt(ctx, edit.graphPath);
+        return inDefinition(graph) && isOutput(graph?.nodeIdMap.get(edit.nodeId)) ? NO_OUTPUT : { ok: true };
       }
       case "connect": {
         const graph = graphAt(ctx, edit.graphPath);

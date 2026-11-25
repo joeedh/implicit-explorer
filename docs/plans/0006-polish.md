@@ -322,5 +322,12 @@ Done on the local path.ux branch `implicit-explorer/node-menu-hooks` and the app
 - A group's socket menus offer the family's four types instead of eight.
 - **Found on the way:** an editor split inside a group had a Group panel that refused every edit.
   The panel was built before the view had a context. Fixed in path.ux and here.
-- **Open:** Replace… and Delete are accepted on a group's Input and Output nodes, and Ctrl+G accepts
-  an output node. Replace… on an Input node was tried, and removes it.
+- **Also fixed:**
+  - A group's Input and Output nodes could be deleted, replaced and duplicated, which broke the group.
+    path.ux now refuses that.
+  - Ctrl+G accepted output nodes. Grouping them, and duplicating one that an old file has inside a
+    group, is now refused.
+  - An editor's header now shows why the last edit was refused, until the next press. Refusals were
+    silent, and Ctrl+G on a whole graph is now a common one.
+- **Open:** an old file's group that holds an output node can still be instanced and ungrouped. The
+  compiler warns and ignores that output.

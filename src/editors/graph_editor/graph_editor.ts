@@ -102,6 +102,8 @@ export abstract class GraphEditor extends NodeEditor {
       new HotKey("Home", [], () => this.frameAll(), "Frame All"),
     ]) as unknown as typeof this.keymap;
 
+    // a refusal is about the last edit, so the next press clears it
+    this.view.addEventListener("pointerdown", () => (this.view.lastRefusal = undefined), { capture: true });
     this.view.addEventListener("pointermove", (e: PointerEvent) => {
       const r = this.view.panzoom.getBoundingClientRect();
       this.lastPointer = [e.clientX - r.x, e.clientY - r.y];
@@ -327,7 +329,8 @@ export abstract class GraphEditor extends NodeEditor {
 
   /**
    * Puts the compiler's messages on the frames of the current level. They're re-sorted
-   * after each compile or level change; the badges are re-checked on every update, because
+   * after each compile or level change. The header shows the reason when the last edit was
+   * refused, and otherwise the messages about no node. The badges are re-checked on every update, because
    * path.ux can rebuild a frame.
    */
   private syncMessages() {
@@ -338,12 +341,17 @@ export abstract class GraphEditor extends NodeEditor {
       return;
     }
     const scene = getRenderer().scene;
-    const key = `${scene.compileSerial}|${view.currentGraphPath}`;
+    const refusal = view.lastRefusal;
+    const key = `${scene.compileSerial}|${view.currentGraphPath}|${refusal ?? ""}`;
     if (key !== this.messagesKey) {
       this.messagesKey = key;
       this.level = messagesForLevel(scene.messages(), graph, root);
       const general = this.level.general;
-      if (this.generalLabel !== undefined) {
+      if (this.generalLabel !== undefined && refusal !== undefined) {
+        this.generalLabel.textContent = refusal;
+        this.generalLabel.title = "The last edit wasn't made, for this reason";
+        this.generalLabel.style.color = "rgb(232, 176, 64)";
+      } else if (this.generalLabel !== undefined) {
         this.generalLabel.textContent = general.length > 0 ? general[0].message + (general.length > 1 ? ` (and ${general.length - 1} more)` : "") : "";
         this.generalLabel.title = general.map((m) => m.message).join("\n");
         this.generalLabel.style.color = general.some((m) => !m.warning) ? "rgb(232, 92, 74)" : "rgb(232, 176, 64)";

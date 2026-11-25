@@ -115,6 +115,9 @@ reports much less makes it take many small steps.
 A group is a set of nodes used as one node. All its instances share one definition.
 
 - Ctrl+G makes a group from the selection. Tab opens its definition and Tab again leaves it.
+- Output nodes can't go inside a group, so leave them out of the selection. When an edit isn't
+  allowed, the editor's header says why.
+- A definition keeps its own Input and Output nodes: they can't be deleted, replaced or duplicated.
 - Inside a definition, the **Group** panel adds and removes the group's sockets. Right-click a
   setting to expose it on the group.
 - Each instance keeps its own values for the group's inputs and exposed settings. Everything else
