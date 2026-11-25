@@ -11,6 +11,11 @@ const BOUNDARY_TYPES: Record<GraphFamily, WireType[]> = {
   [GraphFamily.SHADER]: ["float", "vec3", "color", "surface"],
 };
 
+/** The socket type names a family's groups may declare, as path.ux registers them. */
+export function boundarySocketTypes(family: GraphFamily): string[] {
+  return BOUNDARY_TYPES[family].map((type) => APP_SOCKETS[type].socketDef().typeName);
+}
+
 function graphAt(ctx: GraphContext, path: string): nodegraph.Graph | undefined {
   try {
     const g: unknown = ctx.api.getValue(ctx, path);

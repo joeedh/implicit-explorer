@@ -22,7 +22,7 @@ import type { GraphFamily } from "../../core/document/families.js";
 import { AppNode, familyAllows, nodeFamilyOf } from "../../graph/base.js";
 import "../../graph/nodes/index.js";
 import "../../core/ops/expr_ops.js";
-import { FamilyDelegate } from "./family_delegate.js";
+import { boundarySocketTypes, FamilyDelegate } from "./family_delegate.js";
 import { buildNodeProperties, nodePropertiesKey } from "./node_properties.js";
 import { messagesForLevel, syncBadges, type LevelMessages } from "./node_badges.js";
 import { getRenderer } from "../../render/renderer.js";
@@ -75,11 +75,16 @@ export abstract class GraphEditor extends NodeEditor {
   }
 
   override init() {
-    super.init();
     const state = window._appstate;
 
+    // before super.init(), which builds the frames of an editor that was copied
     this.view.lazyEditors = true;
     this.view.delegate = new FamilyDelegate(this.view.delegate, this.family, () => state.document.groups);
+    this.view.nodeItems = () => this.addItems();
+    this.view.socketTypes = boundarySocketTypes(this.family);
+    super.init();
+    // a copied editor's panel was built before the view had a context
+    this.designerKey = "";
 
     const add = this.headerRow.menu("Add", []);
     add.template = () => this.addTemplate((typeName) => void this.view.addNodeAt(typeName), (ref) => void this.view.addGroupAt(ref));
@@ -194,10 +199,15 @@ export abstract class GraphEditor extends NodeEditor {
     return template;
   }
 
+  /** The node types that the Add menus and Replace… offer on the level on screen. */
   private addItems() {
+    const inGroup = this.view.currentLevel().kind !== "root";
     return addMenuItems().filter((item) => {
-      const cls = nodegraph.getNodeClass(item.typeName);
-      return cls !== undefined && (cls as unknown as typeof AppNode).listed && familyAllows(nodeFamilyOf(cls), this.family);
+      const cls = nodegraph.getNodeClass(item.typeName) as unknown as typeof AppNode | undefined;
+      if (cls === undefined || !cls.listed || !familyAllows(nodeFamilyOf(cls), this.family)) {
+        return false;
+      }
+      return !(inGroup && cls.outputOf !== undefined);
     });
   }
 
@@ -284,6 +294,7 @@ export abstract class GraphEditor extends NodeEditor {
       graphPath: this.view.currentGraphPath,
       delegate: this.view.delegate,
       onChanged: () => this.view.syncGraph(),
+      socketTypes: this.view.socketTypes,
       errorColor: this.view.getDefault("ErrorColor") as string,
     });
   }

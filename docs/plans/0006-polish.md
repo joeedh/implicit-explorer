@@ -121,6 +121,7 @@ Plan 0001's phase 7: the path.ux upstream hooks, sample files, docs, and perform
    types to offer. `NodeGraphView` builds such rows itself for proxy nodes, so it needs the list as
    well.
 
+- The design is in path.ux, `documentation/plans/node-menu-hooks.md`, with its pressure test.
 - Today `FamilyDelegate.check` refuses the wrong choices, but the menus still offer them.
 - These go on a branch in the submodule with tests. Opening the PR needs the user's approval.
   The app works without them until the submodule is bumped.
@@ -310,3 +311,16 @@ and path-controller (PR #2). The app opts in with `view.lazyEditors = true` in `
 - **Measured again:** 256 samples of `open` take about 16 s (20 in phase 6), 64 of `room` about 6 s (36
   to 53). Other programs used the machine in phase 6, so not all of that is the change: with the old
   scheduler, `room` took 8 to 16 s now.
+
+### Step 6: upstream hooks
+
+Done on the local path.ux branch `implicit-explorer/node-menu-hooks` and the app branch
+`phase7-menu-hooks`. Not merged.
+
+- Replace… and the Add menus offer what the graph's family allows. Inside a group they leave out the
+  output nodes, which were offered and then refused.
+- A group's socket menus offer the family's four types instead of eight.
+- **Found on the way:** an editor split inside a group had a Group panel that refused every edit.
+  The panel was built before the view had a context. Fixed in path.ux and here.
+- **Open:** Replace… and Delete are accepted on a group's Input and Output nodes, and Ctrl+G accepts
+  an output node. Replace… on an Input node was tried, and removes it.
