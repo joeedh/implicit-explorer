@@ -1,7 +1,8 @@
 # Plan 0001: Initial architecture
 
-Status: revised after the pressure test (see the last section). Phases 1 and 2 are done;
-results are in the per-phase results sections at the end.
+Status: revised after the pressure test (see the last section). All seven
+phases are done. Results of phases 1 and 2 are in the sections at the end, and those of the others
+in plans 0002 to 0006.
 
 ## Goal
 

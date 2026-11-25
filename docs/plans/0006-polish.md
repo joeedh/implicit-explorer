@@ -1,6 +1,6 @@
 # Plan 0006: Polish (phase 7)
 
-Status: pressure-tested and revised (see the last section). In progress: steps 1 to 5 are done.
+Status: pressure-tested and revised (see the last section). All six steps are done.
 
 ## Goal
 
@@ -188,8 +188,8 @@ views, the denoiser.
 2. Files and the menu bar (done)
 3. Samples and their smoke test (done)
 4. Docs (done)
-5. Performance pass
-6. Upstream hooks (branch only, until approved)
+5. Performance pass (done)
+6. Upstream hooks (done)
 
 ## Tests
 
@@ -314,8 +314,8 @@ and path-controller (PR #2). The app opts in with `view.lazyEditors = true` in `
 
 ### Step 6: upstream hooks
 
-Done on the local path.ux branch `implicit-explorer/node-menu-hooks` and the app branch
-`phase7-menu-hooks`. Not merged.
+Done in path.ux (`documentation/plans/node-menu-hooks.md`, PR #24, merged on 2026-11-25) and in the
+app.
 
 - Replace… and the Add menus offer what the graph's family allows. Inside a group they leave out the
   output nodes, which were offered and then refused.
