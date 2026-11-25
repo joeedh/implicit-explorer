@@ -1,6 +1,6 @@
 # Plan 0006: Polish (phase 7)
 
-Status: pressure-tested and revised (see the last section). In progress: steps 1 to 4 are done.
+Status: pressure-tested and revised (see the last section). In progress: steps 1 to 5 are done.
 
 ## Goal
 
@@ -289,9 +289,8 @@ A fresh agent attacked the draft, in the code and in the running app.
 
 ### Step 5: performance, graph UI
 
-Done in path.ux (`documentation/plans/node-editor-large-graphs.md`, branch
-`implicit-explorer/lazy-node-editors`) and path-controller. Not merged yet. The app opts in with
-`view.lazyEditors = true` on the local branch `phase7-lazy-editors`.
+Done in path.ux (`documentation/plans/node-editor-large-graphs.md`, PR #23, merged on 2026-11-24)
+and path-controller (PR #2). The app opts in with `view.lazyEditors = true` in `GraphEditor.init`.
 
 - 226 nodes: shown in 0.24 to 0.38 s instead of 4.5 to 5.6 s, so the target of 2 s is met. The value
   editors in the view follow within 1.5 s.
@@ -305,7 +304,7 @@ Done in path.ux (`documentation/plans/node-editor-large-graphs.md`, branch
 - **Heavy scenes on small tiles:** plan 0007. The 225-box scene renders 4 times as fast with 8
   bounces, and as fast as a lucky load did before with 4. 400 boxes are 3 times as fast, 60 boxes 2 to
   4 times.
-- **Stalls while orbiting** were the graph's idle re-sync, which the path.ux branch fixes. In 12 s of
+- **Stalls while orbiting** were the graph's idle re-sync, which path.ux PR #23 fixes. In 12 s of
   orbiting with 75 boxes, the old build had 11 and 32 frames over 40 ms (up to 384 ms) in two runs,
   the new one none (33 ms at most).
 - **Measured again:** 256 samples of `open` take about 16 s (20 in phase 6), 64 of `room` about 6 s (36

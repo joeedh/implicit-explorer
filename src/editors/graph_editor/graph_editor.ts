@@ -78,6 +78,7 @@ export abstract class GraphEditor extends NodeEditor {
     super.init();
     const state = window._appstate;
 
+    this.view.lazyEditors = true;
     this.view.delegate = new FamilyDelegate(this.view.delegate, this.family, () => state.document.groups);
 
     const add = this.headerRow.menu("Add", []);
