@@ -193,6 +193,88 @@ describe("a lost device", () => {
   });
 });
 
+it("covers the canvas with the low stage before it path traces a heavy scene", async () => {
+  S.cost = (k: string) => (k === "path" ? { fixedMs: 8, msPerMpx: 2000, iters: 90 } : { fixedMs: 6, msPerMpx: 1000, iters: 40 });
+  S.buildMs = (k: string) => (k === "path" ? 100 : 100_000);
+  const { v } = setup({ rs: { mode: 1, targetSamples: 1000, maxBounces: 8 } });
+  for (let i = 0; i < 200 && v.stage === "low"; i++) {
+    await frame();
+  }
+  expect(v.stage).toBe("full");
+  expect(S.disp.bg).toBe(0);
+});
+
+describe("dispatches at rest", () => {
+  const heavy = (k: string) => (k === "path" ? { fixedMs: 8, msPerMpx: 2000, iters: 90 } : { fixedMs: 6, msPerMpx: 1000, iters: 40 });
+  const recent = () => S.log.slice(-40).filter((x: any) => x.stage === "full" && x.kind === "path");
+  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+
+  it("are larger than the budget where that's efficient, and not while there's input", async () => {
+    S.cost = heavy;
+    const { v, r } = setup({ rs: { mode: 1, targetSamples: 1000, maxBounces: 8 } });
+    await frames(400);
+    expect(v.stage).toBe("full");
+    expect(mean(recent().map((x: any) => x.px))).toBeGreaterThan(2000);
+    expect(Math.max(...recent().map((x: any) => x.ms))).toBeLessThan(35);
+    for (let i = 0; i < 60; i++) {
+      r.lastActivity = S.clock;
+      await frame();
+    }
+    expect(recent().length).toBeGreaterThan(10);
+    expect(mean(recent().map((x: any) => x.px))).toBeLessThan(1500);
+    expect([...S.errors]).toEqual([]);
+  });
+
+  it("share the limit among the views that render", async () => {
+    S.cost = () => ({ fixedMs: 16, msPerMpx: 500, iters: 400 });
+    const { r } = setup({ rs: { mode: 1, targetSamples: 1000, maxBounces: 8 }, w: 600, h: 600 });
+    const two: any = new RenderView(makeHost(600, 600), () => r.kick());
+    r.addView(two);
+    await frames(600);
+    expect(recent().length).toBeGreaterThan(10);
+    expect(Math.max(...recent().map((x: any) => x.px))).toBeLessThan(5000);
+    r.removeView(two);
+    await frames(300);
+    expect(Math.max(...recent().map((x: any) => x.px))).toBeGreaterThan(8000);
+    expect([...S.errors]).toEqual([]);
+  });
+
+  it("stay small while another view moves, and are measured again after a reset", async () => {
+    S.cost = () => ({ fixedMs: 8, msPerMpx: 500, iters: 400 });
+    const { r, v } = setup({ rs: { mode: 1, targetSamples: 1000, maxBounces: 8 }, w: 640, h: 640 });
+    const host = makeHost(320, 320);
+    r.addView(new RenderView(host, () => r.kick()));
+    await frames(300);
+    expect(v.ests.path.size.count).toBeGreaterThan(0);
+    for (let i = 0; i < 60; i++) {
+      // not even a kick, which would count as activity
+      host.camera.yaw += 0.01;
+      await frame();
+    }
+    const px = S.log.slice(-60).filter((x: any) => x.w === 640 && x.stage === "full" && x.px !== undefined);
+    expect(px.length).toBeGreaterThan(5);
+    expect(Math.max(...px.map((x: any) => x.px))).toBeLessThan(4100);
+    v.reset(S.clock, { ms: 10, worstMs: 250 }, false);
+    expect(v.ests.path.size.count).toBe(0);
+  });
+
+  it("don't choose the scale of a reset that came without input", async () => {
+    for (const fixedMs of [0, 2]) {
+      restart();
+      S.cost = (k: string) => (k === "path" ? { fixedMs, msPerMpx: 100, iters: 200 } : { fixedMs, msPerMpx: 80, iters: 60 });
+      const { v, r, host } = setup();
+      await frames(300);
+      for (let i = 0; i < 30; i++) {
+        host.camera.yaw += 0.01;
+        r.kick();
+        await frame();
+        expect(v.lowKind).toBe("preview");
+        expect(S.disp.bg, `fixed ${fixedMs} frame ${i} scale ${v.scale}`).toBe(0);
+      }
+    }
+  });
+});
+
 /** Random events on small canvases; every sample must land where it belongs. */
 describe("random events", () => {
   for (let run = 1; run <= 24; run++) {

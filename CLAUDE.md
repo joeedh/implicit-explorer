@@ -58,6 +58,7 @@ format or undo.
   - `view.ts` holds one canvas's tiled accumulation and display.
   - `warmup.ts` measures the preview kernel before a path traced view moves with it.
   - `schedule_model.ts` holds the cost model and tile picking, headless and unit tested.
+    `dispatch_size.ts` sizes the dispatches while nothing moves (`docs/plans/0007-dispatch-cost.md`).
   - `kernels/` has the two trace kernels (`preview.ts`, `path.ts`), what they share
     (`common.ts`, `bsdf.ts`), and the display and denoiser shaders.
   - `pipeline_cache.ts` tracks which kernels are built, building or failed for a scene.

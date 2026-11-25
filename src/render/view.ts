@@ -42,12 +42,16 @@ export interface ViewBudget {
   ms: number;
   /** GPU ms its trace may take in the worst case. */
   worstMs: number;
+  /** Set if no view that renders has changed for a while: GPU ms its trace may take if that's efficient. */
+  restMs?: number;
 }
 
 /** Display-encoded background, shown where nothing has rendered yet. */
 const BACKGROUND = [0.075, 0.08, 0.095];
 /** Nothing changing for this long moves a view from the low stage to the full one. */
 const SETTLE_MS = 150;
+/** The low stage may take this long if it hasn't covered the canvas yet. */
+const COVER_MS = 1000;
 /** Changes closer together than this count as one interaction, for the scale hysteresis. */
 const INTERACTION_MS = 300;
 
@@ -111,6 +115,7 @@ export class RenderView {
   private seenSerial = -1;
   private seenHash = "";
   private readonly warmup = new Warmup();
+  private settled = false;
   /** This frame measures the preview kernel and renders nothing else. */
   private warmFrame = false;
   /** What the low stage started with, for changes that the full one's uniforms don't show. */
@@ -273,6 +278,7 @@ export class RenderView {
       distrustSize(this.ests[this.kind]);
     }
     this.lowKey = undefined;
+    this.ests[this.kind].size.changed();
     this.full = makeStage(this.width, this.height, 0, 0, this.pickTile(this.kind, budget), this.kind);
     const useLow = this.scale > 1 || lowKind !== this.kind;
     const lw = useLow ? Math.ceil(this.width / this.scale) : 0;
@@ -345,7 +351,9 @@ export class RenderView {
     this.target = sampleTarget(rs, this.kind);
     this.lowTarget = sampleTarget(rs, this.low.kind);
 
-    if (this.stage === "low" && now - this.lastChange > SETTLE_MS) {
+    const still = now - this.lastChange;
+    this.settled = still > SETTLE_MS;
+    if (this.stage === "low" && still > (this.low.rounds.includes(0) ? COVER_MS : SETTLE_MS)) {
       this.stage = "full";
     }
     const image = rs.denoise && this.converged && this.width > 0 && this.height > 0;
@@ -448,6 +456,11 @@ export class RenderView {
     return this.stage === "full" && Number.isFinite(min) ? min : 0;
   }
 
+  /** Whether nothing has changed for a while. */
+  get atRest(): boolean {
+    return this.settled && !this.warmFrame;
+  }
+
   /** The low stage's kernel. */
   get lowKind(): KernelKind {
     return this.low.kind;
@@ -495,7 +508,7 @@ export class RenderView {
     const { tile } = st;
     const est = this.ests[st.kind];
     const available = warm ? st.rounds.length : this.availableTiles();
-    const n = tilesForBudget(est, budget.ms, available, this.limits(st.kind, tile, budget));
+    const n = tilesForBudget(est, budget.ms, available, this.limits(st.kind, tile, budget), budget.restMs);
     let picked = 0;
     let pixels = 0;
     const pick = pickTiles(st.rounds, st.cursor, n, warm ? 1 : this.currentTarget());

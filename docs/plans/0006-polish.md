@@ -299,5 +299,15 @@ Done in path.ux (`documentation/plans/node-editor-large-graphs.md`, branch
 - A sync after an edit takes about 10 ms instead of 240. An idle editor no longer syncs. It did so
   about once every 2 s, and that was a bug in the path watcher.
 - Still slow: 1,000 nodes panned fully zoomed out, at 160 to 220 ms per frame.
-- The other items (tiles of heavy scenes, stalls while orbiting, measuring the renderer again) are
-  still to do.
+
+### Step 5: performance, renderer
+
+- **Heavy scenes on small tiles:** plan 0007. The 225-box scene renders 4 times as fast with 8
+  bounces, and as fast as a lucky load did before with 4. 400 boxes are 3 times as fast, 60 boxes 2 to
+  4 times.
+- **Stalls while orbiting** were the graph's idle re-sync, which the path.ux branch fixes. In 12 s of
+  orbiting with 75 boxes, the old build had 11 and 32 frames over 40 ms (up to 384 ms) in two runs,
+  the new one none (33 ms at most).
+- **Measured again:** 256 samples of `open` take about 16 s (20 in phase 6), 64 of `room` about 6 s (36
+  to 53). Other programs used the machine in phase 6, so not all of that is the change: with the old
+  scheduler, `room` took 8 to 16 s now.

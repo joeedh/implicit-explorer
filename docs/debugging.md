@@ -276,3 +276,14 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `tests/node_values.test.ts` gives every input of every node a value
   of its own and sends it through a file, a snapshot and a duplicate. The earlier round-trip tests
   only looked at a few numbers.
+
+### A heavy scene accumulates several times slower than the GPU could
+
+- **Symptom:** the GPU is busy for about 9 ms of each frame with 1,024 pixels or fewer. The cost per
+  megapixel looks high, and differs from load to load.
+- **Cause:** a dispatch takes a while however few pixels it has, as long as its longest path. An
+  estimate in ms per pixel from a small dispatch is too high, so the next one is as small.
+- **Fix:** `DispatchSize` doubles the size at rest as long as that takes less than 1.4 times as long.
+- **How to spot it next time:** log pixels and time of each dispatch (wrap `RenderView.afterSubmit`),
+  force other sizes, and compare the wall time per megapixel. Use random places in the image: small
+  dispatches from the top only see the sky. Keep the graph UI out of it.

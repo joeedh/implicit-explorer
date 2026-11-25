@@ -2,7 +2,7 @@ import type { Document } from "../core/document/document.js";
 import { getGpu, type Gpu, type GpuInfo } from "./gpu/device.js";
 import { GpuResources } from "./resources.js";
 import { SceneManager } from "./scene.js";
-import { WORST_CASE_MS, frameBudget } from "./schedule_model.js";
+import { REST_LIMIT_MS, WORST_CASE_MS, frameBudget, restBudget } from "./schedule_model.js";
 import type { RenderView, ViewBudget } from "./view.js";
 
 /** The renderer counts as active this long after the last input event or kick. */
@@ -253,7 +253,13 @@ export class Renderer {
       const free = this.inFlight < MAX_IN_FLIGHT;
       const trace = live !== undefined && free && working.length > 0;
       const denoise = free && [...this.views].some((v) => v.denoising);
-      const share: ViewBudget = { ms: budget / Math.max(1, working.length), worstMs };
+      const rest = !active && working.every((v) => v.atRest);
+      const n = Math.max(1, working.length);
+      const share: ViewBudget = {
+        ms: (rest ? restBudget(this.rafInterval) : budget) / n,
+        worstMs: WORST_CASE_MS / n,
+        restMs: rest ? REST_LIMIT_MS / n : undefined,
+      };
       if (trace || denoise || [...this.views].some((v) => v.needsDisplay)) {
         const enc = res.device.createCommandEncoder();
         for (const v of this.views) {

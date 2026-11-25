@@ -3,6 +3,7 @@
  * run it. The design is in docs/plans/0003-nodes-and-preview.md (Scheduling).
  */
 
+import { DispatchSize } from "./dispatch_size.js";
 import type { KernelKind } from "./kernel_kind.js";
 
 /** Pixels per tile edge a view can use. A dispatch covers at least one tile. */
@@ -35,6 +36,12 @@ const SAFE_MS = 50;
 const ZERO_MS = 0.05;
 /** What a kernel's next dispatch may grow from when the view has changed since it last ran. */
 const STALE_PIXELS = 32768;
+/** When a dispatch grows, its worst case may grow as if it had this many pixels more. */
+const OVERHEAD_PIXELS = 2048;
+/** But only up to this many times the measured size. */
+const OVERHEAD_GROWTH = 2;
+/** Time a submit may take at rest, if its size is efficient. */
+export const REST_LIMIT_MS = 35;
 /** Measurements of a new pipeline before its tile size is trusted. */
 export const SETTLED_MEASUREMENTS = 5;
 
@@ -48,10 +55,12 @@ export interface CostEstimate {
   /** Pixels in a typical recent dispatch, which measurements are weighted against. */
   typicalPixels: number;
   measurements: number;
+  /** The size of dispatches at rest. */
+  size: DispatchSize;
 }
 
 export function newEstimate(): CostEstimate {
-  return { lastPixels: 0, typicalPixels: 0, measurements: 0 };
+  return { lastPixels: 0, typicalPixels: 0, measurements: 0, size: new DispatchSize() };
 }
 
 const EMA = 0.3;
@@ -74,6 +83,7 @@ export function recordMeasurement(est: CostEstimate, ms: number, pixels: number,
   est.typicalPixels = fold(est.typicalPixels, pixels);
   est.lastPixels = pixels;
   est.measurements++;
+  est.size.record(ms, pixels);
 }
 
 /** What bounds one dispatch, apart from the time budget. */
@@ -96,6 +106,24 @@ export function pickTileSize(est: CostEstimate, maxIters: number, worstMs: numbe
   return TILE_SIZES.find((t) => (worstTileMs(est, t, maxIters) ?? Infinity) <= worstMs) ?? MIN_TILE;
 }
 
+/**
+ * The most pixels a dispatch may have for its worst case to fit. The cost per evaluation is too
+ * high if it was measured on a small dispatch, so growth gets some credit, up to a point.
+ */
+export function worstCasePixels(est: CostEstimate, maxIters: number, worstMs: number): number {
+  const perPixel = maxIters * (est.msPerIter ?? 0);
+  if (perPixel <= 0) {
+    return Infinity;
+  }
+  const from = Math.max(est.lastPixels, est.typicalPixels);
+  const linear = worstMs / perPixel;
+  if (linear <= from) {
+    return linear;
+  }
+  const credited = (linear / Math.max(from, 1)) * (from + OVERHEAD_PIXELS) - OVERHEAD_PIXELS;
+  return Math.max(linear, Math.min(credited, OVERHEAD_GROWTH * from));
+}
+
 /** Forgets how large a kernel's dispatches were, when its cost may be for another view. */
 export function distrustSize(est: CostEstimate) {
   est.lastPixels = Math.min(est.lastPixels, STALE_PIXELS);
@@ -116,9 +144,10 @@ export function growthTiles(est: CostEstimate, limits: DispatchLimits): number {
 
 /**
  * How many tiles fit a budget. Unmeasured, it's one. Otherwise it's the most the average
- * cost allows, capped by growthTiles and by the worst case.
+ * cost allows, capped by growthTiles and by the worst case. At rest, it may be more if the
+ * dispatch then takes at most restMs and that's efficient.
  */
-export function tilesForBudget(est: CostEstimate, budgetMs: number, available: number, limits: DispatchLimits): number {
+export function tilesForBudget(est: CostEstimate, budgetMs: number, available: number, limits: DispatchLimits, restMs?: number): number {
   if (available <= 0) {
     return 0;
   }
@@ -127,11 +156,12 @@ export function tilesForBudget(est: CostEstimate, budgetMs: number, available: n
   }
   const pixels = limits.tile * limits.tile;
   let n = Math.floor(budgetMs / Math.max((est.msPerMpx * pixels) / 1e6, 1e-6));
-  n = Math.min(n, growthTiles(est, limits));
-  const worst = worstTileMs(est, limits.tile, limits.maxIters);
-  if (worst !== undefined) {
-    n = Math.min(n, Math.floor(limits.worstMs / Math.max(worst, 1e-9)));
+  const most = worstCasePixels(est, limits.maxIters, limits.worstMs);
+  if (restMs !== undefined) {
+    const size = { tilePixels: pixels, budgetPixels: Math.min(n, available) * pixels, most, budgetMs, limitMs: restMs };
+    n = Math.max(n, Math.floor(est.size.next(size) / pixels));
   }
+  n = Math.min(n, growthTiles(est, limits), Math.floor(most / pixels));
   return Math.max(1, Math.min(n, available));
 }
 
@@ -183,20 +213,38 @@ export function frameBudget(rafIntervalMs: number): number {
   return Math.max(2, Math.min(12, 0.6 * rafIntervalMs));
 }
 
+/** The budget at rest. From about 15 ms on, the UI's latency rises. */
+export function restBudget(rafIntervalMs: number): number {
+  return Math.max(2, Math.min(12.5, 0.75 * rafIntervalMs));
+}
+
+/** A step that visits each of n things once, and neighbors far apart. */
+export function scatterStride(n: number): number {
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  let stride = Math.max(1, Math.round(0.618 * n));
+  while (gcd(stride, n) !== 1) {
+    stride++;
+  }
+  return stride;
+}
+
 /**
  * Picks up to n distinct tiles that still need samples, round-robin from the cursor, and
- * returns them with the cursor for the next call. A tile is never picked twice in one call:
+ * returns them with the cursor for the next call. They're scattered, so that a dispatch is a
+ * mixture of cheap and costly ones; the cursor counts in scattered order. A tile is never picked twice in one call:
  * two workgroups on the same tile in one dispatch would race on its pixels.
  */
 export function pickTiles(rounds: ArrayLike<number>, cursor: number, n: number, target: number): { tiles: number[]; cursor: number } {
   const tiles: number[] = [];
   const len = rounds.length;
+  const stride = scatterStride(len);
   let next = cursor;
   for (let k = 0; k < len && tiles.length < n; k++) {
-    const t = (cursor + k) % len;
+    const i = (cursor + k) % len;
+    const t = (i * stride) % len;
     if (rounds[t] < target) {
       tiles.push(t);
-      next = (t + 1) % len;
+      next = (i + 1) % len;
     }
   }
   return { tiles, cursor: next };

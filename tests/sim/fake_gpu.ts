@@ -214,7 +214,7 @@ export function makeGpu() {
       }
     }
     const k = S.cost(c.p.kind, c.p.hash);
-    const ms = (k.msPerMpx * px) / 1e6 + (S.exact ? 0 : 0.02);
+    const ms = (k.fixedMs ?? 0) + (k.msPerMpx * px) / 1e6 + (S.exact ? 0 : 0.02);
     view.ts = [0n, S.exact ? BigInt(Math.round(ms * 1e6)) : BigInt(Math.round(ms * 10)) * 100000n];
     view.iters = Math.round(k.iters * px);
     S.log.push({ t: S.clock, kind: c.p.kind, hash: c.p.hash, stage: base > 0 ? "low" : "full", ms, px, n, tile, w, h });
