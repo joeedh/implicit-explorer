@@ -95,7 +95,11 @@ one to draw.
   times faster.
 - **Twist** and **Bend** warp a shape. Strong warps are slow. Set Reach to how far the shape extends
   from the axis.
-- **Displace** pushes the surface in or out by an amount, usually from an Expression.
+- **Displace** pushes the surface in or out by an amount, often from a noise or an Expression.
+- **Noise**, **Cells** and **Warp** work in the shape graph too, sampled at the point being
+  evaluated. Feed one to Displace's Amount. See Noise below.
+- **Rock Detail** adds lumps to a shape's surface, finer with each layer. It stays fast, because it
+  never needs a Steepness.
 - **Set Material** gives a shape a material.
 - **Expression** is a shape written as code. See below.
 
@@ -108,7 +112,8 @@ the true distance makes it step through the surface, which shows as holes and sp
 reports much less makes it take many small steps.
 
 - An **Expression** node may report too much. Raise its **Distance scale** until the holes go away.
-- So may a **Displace** node. Raise its **Steepness**.
+- So may a **Displace** node. Raise its **Steepness**. For a noise linked straight to Amount, the
+  table under Noise gives the value to use.
 - All the other nodes report a distance that's safe, as long as their inputs do.
 - The debug view **Distance slope** shows how close a field is to ideal, and **Steps** shows where
   the time goes.
@@ -135,10 +140,36 @@ A group is a set of nodes used as one node. All its instances share one definiti
   material.
 - **Principled Surface** covers most surfaces. **Emission** only gives off light. **Mix Surface**
   blends two surfaces.
-- **Noise** is a random texture. It uses the local position, which is measured in the space of the
-  Set Material node. With Set Material before a Transform, the texture moves with the shape.
+- **Noise** and the other noise nodes (below) use the local position, which is measured in the space
+  of the Set Material node. With Set Material before a Transform, the texture moves with the shape.
 - Where two shapes join, each part keeps its own material, and the faces of a cut take the material
   of the shape that cut them.
+
+## Noise
+
+| Node | Graphs | |
+|---|---|---|
+| Noise | both | Gradient, Value, Simplex or Wavelet noise, in layers: Smooth, Ridged (sharp crests) or Turbulence (sharp creases) |
+| Cells | both | distances to scattered points: round bumps, cracked mud, or cell edges |
+| Warp | both | moves a point by a smooth random amount; feed it to another noise's Vector |
+| Gabor Noise | materials | wave trains, for stripes, grain and brushed patterns |
+| Spot Noise | materials | soft round spots of random strength |
+| Eroded Noise | materials | layered noise whose finer layers fade on steep slopes |
+
+- Every noise is from 0 to 1. Scale sets how many features fit in a unit; Detail adds finer layers.
+- **Steepness for Displace**, for a noise linked straight to Amount: the steepest a noise can
+  change per unit of distance. With Detail 2, Roughness 0.5 and Lacunarity 2, it's Scale times:
+
+  | Kind | Smooth | Ridged, Turbulence |
+  |---|---|---|
+  | Gradient | 4.95 | 9.9 |
+  | Value | 2.51 | 5.02 |
+  | Simplex | 4.75 | 9.5 |
+  | Wavelet | 2.36 | 4.71 |
+
+  Cells is Scale times 1 for Nearest and Second nearest, and 2 for Edges. Scale the value by
+  whatever multiplies the noise before Displace. A higher Steepness is always safe but slower.
+- A later version works the Steepness out by itself.
 
 ## Expressions
 

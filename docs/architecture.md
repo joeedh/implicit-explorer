@@ -82,6 +82,21 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
     materials so far.
   - `tools/dual_check.mjs` checks every helper on the GPU against finite differences.
 
+## Noise
+
+- The noise nodes live in `src/graph/nodes/noise/`, one file per family of kinds, and most of them
+  work in both graphs. Each lattice noise has a value function and a gradient twin
+  (`NoiseSample`), for automatic differentiation (plan 0008).
+- Every noise that the shape graph offers has a proven slope bound (`BASIS_SLOPE`, the wavelet
+  tile's bound), from `tools/noise_bounds.mjs`. Displace's Steepness has to be at least the bound
+  of its amount; plan 0009's Phase 2 will track the bounds in the codegen.
+- Gabor, Spot and Eroded noise are materials only: their bounds are too loose to march by.
+- Wavelet noise reads a 32³ tile, built once on the CPU and bound at group 0, binding 8 of every
+  trace pipeline (`WAVELET_DECL`).
+- Rock Detail is SDF fBm: lumps added with distance operations only, so it stays a true distance.
+- A loaded node takes its props' items and texts from its definition (`AppNode.refreshProps`),
+  so old files offer new enum items.
+
 ## Rendering
 
 - `Renderer` owns the frame loop. It sleeps when every view is done and wakes on input or a kick.
@@ -132,6 +147,7 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
 | `node tools/validate_wgsl.mjs` | the generated WGSL compiles on the GPU |
 | `node tools/lipschitz_check.mjs` | every node's distance is safe |
 | `node tools/noise_check.mjs` | the noise functions |
+| `node tools/noise_bounds.mjs` | the noises' slope bounds, and that nothing jumps (CPU, no app needed) |
 | `node tools/path_check.mjs` | the path tracer, reflection model and denoiser |
 | `node tools/smoke_samples.mjs` | every sample renders in both modes |
 

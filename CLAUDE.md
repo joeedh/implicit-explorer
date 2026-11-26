@@ -72,8 +72,11 @@ format or undo.
   1-Lipschitz: check new nodes with `node tools/lipschitz_check.mjs` while the app is
   running. Its scenes are `tests/golden/lip/*.wgsl`. A node that scales its distance
   down to get there calls `ctx.scalesDistance()` and passes the unscaled one as `SdfHit.near`.
-- `src/graph/nodes/shader/` holds the shader node set. After changing the noise WGSL, run
-  `node tools/noise_check.mjs` while the app is running.
+- `src/graph/nodes/shader/` holds the shader node set.
+- `src/graph/nodes/noise/` holds the noise nodes of both graphs and their WGSL; Rock Detail is in
+  `nodes/implicit/rock.ts`. The design is in `docs/plans/0009-noise.md`. After changing the noise
+  WGSL, run `node tools/noise_bounds.mjs --check` (CPU, about a minute: the slope bounds and the
+  searches for jumps) and `node tools/noise_check.mjs` while the app is running.
 - Gradients use dual numbers (`docs/plans/0008-autodiff.md`). Every shader-family and
   both-family node that can vary needs its own `emitDual`, and `tests/dual.test.ts` checks
   this. After changing `src/graph/codegen/dual_prelude.ts`, run `node tools/dual_check.mjs`
