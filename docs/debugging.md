@@ -311,3 +311,15 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   the view's fields before `super.init()`.
 - **How to spot it next time:** split the editor inside a group and use the copy, not the original.
   A field of the view that a copy needs has to be set before `super.init()`.
+
+### Path Trace does nothing, and enum menus list numbers
+
+- **Symptom:** the Mode, Tonemap and Debug View menus list "0", "1" and so on next to the names.
+  Picking Path Trace leaves the preview on.
+- **Cause:** a numeric TypeScript `enum` also maps each number back to its name. path.ux took those
+  entries as values, so the menu offered them, and a pick stored `"PATH_TRACE"` in `mode`, which
+  the renderer doesn't read as path tracing.
+- **Fix:** path-controller's `stripEnumReverseMapping`, which `EnumProperty` applies to the enums
+  that `st.enum` gets.
+- **How to spot it next time:** `typeof _appstate.document.renderSettings.mode` is `"string"`, or the
+  path's `prop.values` has number keys.
