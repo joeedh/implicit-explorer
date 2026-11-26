@@ -72,6 +72,9 @@ The camera belongs to the Render editor, so moving it isn't an edit and can't be
 - A badge on a node means that the compiler has something to say about it. Its tooltip says what.
 - An input with a link uses the link, and its own value is ignored until you remove the link.
 - A number linked to a vector or color input sets all three components.
+- In a large graph, the values on the nodes appear a moment after the nodes, starting near the
+  middle of the view. While you zoom far out or move the view, they wait.
+- When an edit isn't allowed, the editor's header says why, until you click again.
 
 ### Undo
 
@@ -115,8 +118,7 @@ reports much less makes it take many small steps.
 A group is a set of nodes used as one node. All its instances share one definition.
 
 - Ctrl+G makes a group from the selection. Tab opens its definition and Tab again leaves it.
-- Output nodes can't go inside a group, so leave them out of the selection. When an edit isn't
-  allowed, the editor's header says why.
+- Output nodes can't go inside a group, so leave them out of the selection.
 - A definition keeps its own Input and Output nodes: they can't be deleted, replaced or duplicated.
 - Inside a definition, the **Group** panel adds and removes the group's sockets. Right-click a
   setting to expose it on the group.

@@ -288,3 +288,26 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** log pixels and time of each dispatch (wrap `RenderView.afterSubmit`),
   force other sizes, and compare the wall time per megapixel. Use random places in the image: small
   dispatches from the top only see the sky. Keep the graph UI out of it.
+
+### An edit in a graph editor does nothing
+
+- **Symptom:** a key, a menu entry or a drop has no effect, and the console is empty.
+- **Cause:** the delegate refused the edit. `FamilyDelegate` refuses what doesn't belong in the
+  graph, and path.ux refuses edits in a group instance and on a group's Input and Output nodes.
+  Until phase 7 the reason wasn't shown anywhere.
+- **Fix:** the header shows `view.lastRefusal` until the next press.
+- **How to spot it next time:** read `view.lastRefusal` right after the edit, or call
+  `view.delegate.check(view.graphContext, edit)` with the edit. A later accepted edit in the same
+  gesture clears `lastRefusal`.
+
+### The Group panel of a split editor refuses every edit
+
+- **Symptom:** after splitting a graph editor while a group's definition is open, the new editor's
+  Group panel adds and removes no sockets.
+- **Cause:** `NodeEditor.copy()` gives the new editor its graph and level before `init`, so the
+  panel was built while the view had no context, and nothing built it again. The fields that
+  `GraphEditor.init` set after `super.init()` were also missing at that point.
+- **Fix:** path.ux builds the panel after the view is initialized (PR #24), and `GraphEditor` sets
+  the view's fields before `super.init()`.
+- **How to spot it next time:** split the editor inside a group and use the copy, not the original.
+  A field of the view that a copy needs has to be set before `super.init()`.

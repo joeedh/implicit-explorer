@@ -40,7 +40,13 @@ pnpm install
 
 - It uses one persistent Chromium profile per worktree, under
   `%LOCALAPPDATA%\implicit-explorer\`.
-- `--ephemeral` uses a throwaway profile instead.
+- `--instance=NAME` uses a named profile of its own, so two copies can run at once.
+  `--ephemeral`, or a bare `--instance`, uses a throwaway profile that's deleted on exit.
+- `--webgpu=swiftshader` renders WebGPU on the CPU.
+- `--scale1` ignores the Windows display scaling, for screenshots that match pixel for pixel. On a
+  high-DPI screen it makes everything tiny.
+- `pnpm launch --instance=NAME` passes the flags on. `node nwjs/launch.mjs` takes the same ones,
+  without building first.
 
 ```sh
 node tools/cdp.mjs eval "_appstate.screen.sareas.length"
@@ -49,7 +55,9 @@ node tools/cdp.mjs logs
 ```
 
 - `tools/cdp.mjs` reads the port from the profile's `DevToolsActivePort`, so you don't need
-  to pass `--port`.
+  to pass `--port`. With `--instance`, pass the port that the launcher printed, or the profile
+  with `--profile`.
+- `logs` follows the console until it's stopped, so don't use it in a script that has to end.
 - The launcher never passes `--remote-allow-origins=*`, because that flag would let any web
   page drive CDP and run Node code.
 

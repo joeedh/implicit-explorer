@@ -76,9 +76,31 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
   change, and a full stage that accumulates samples.
 - Work is split into tiles so that no dispatch is long enough to freeze the desktop.
   `schedule_model.ts` estimates the cost per pixel from GPU timestamps and picks the tile and scale.
+  Tiles are taken in a scattered order, so that each dispatch costs about the same.
+- A dispatch costs a fixed amount on top of its pixels, so small ones waste the GPU. Once nothing
+  has changed for a moment, `dispatch_size.ts` doubles a kernel's dispatches while that stays
+  efficient and within a larger budget (`docs/plans/0007-dispatch-cost.md`).
 - `Warmup` measures the preview kernel out of sight before a path traced view moves with it.
 - `pipeline_cache.ts` builds kernels per scene and reports their state.
 - The denoiser is an edge-avoiding filter guided by normals, depth and albedo, run once at the end.
+
+## Editors
+
+- Each editor is a path.ux `Area` in `src/editors/`, with its panels from `definePanels`.
+  - The Render editor owns its camera and registers a view with the renderer while it's shown.
+  - The two graph editors share `GraphEditor`, a subclass of path.ux's `NodeEditor`. They differ in
+    the graph they show and in their family.
+- `GraphEditor` binds the view to the document's graph again when the document or the graph's path
+  changes. It also builds the Node panel (`node_properties.ts`), puts the compiler's messages on the
+  frames (`node_badges.ts`), and shows the group designer inside a definition.
+- `FamilyDelegate` wraps path.ux's delegate and refuses what doesn't belong in the graph: nodes of
+  the other family, output nodes inside a group, group sockets of other types, and links that close
+  a loop. The Add menus, Replace… and the socket menus offer only what it accepts, through path.ux's
+  `nodeItems` and `socketTypes`.
+- path.ux refuses on its own to delete, replace or duplicate a group's Input and Output nodes.
+- The header shows why the last edit was refused (`view.lastRefusal`), until the next press.
+- Value editors on the nodes are built a few per frame, near the view (`lazyEditors`), so a large
+  graph opens without a long wait.
 
 ## Files on disk
 
