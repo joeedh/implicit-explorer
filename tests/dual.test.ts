@@ -236,7 +236,7 @@ describe("dual mode", () => {
         missing.push(c.graphDef().typeName);
       }
     }
-    // CLAUDENOTE: TexNoise gets its analytic gradient in step 2 of plan 0008.
-    expect(missing.sort()).toEqual(["TexNoise"]);
+    // CLAUDENOTE: the noise nodes (plan 0009) get their analytic gradients in step 2 of plan 0008.
+    expect(missing.sort()).toEqual(["TexCells", "TexEroded", "TexGabor", "TexNoise", "TexSparse", "TexWarp"]);
   });
 });
