@@ -1,192 +1,100 @@
 #!/usr/bin/env node
 /**
- * Checks the Noise node's functions on the GPU. Runs while the app is up.
+ * Checks every noise of plan 0009 on the GPU. Runs while the app is up.
  *
- *   node tools/noise_check.mjs [--port N | --profile DIR]
+ *   node tools/noise_check.mjs [--port N | --profile DIR] [filter]
  *
- * It tests the code in tests/golden/wgsl/shader_nodes.wgsl, and looks at the value before the
- * node's clamp to 0..1, because a clamp can hide a NaN. For each kind it checks:
- *   - the mean, and that few samples fall outside 0..1
- *   - continuity across the first octave's lattice planes, on both sides of zero
- *   - a finite result for out-of-range and infinite inputs
+ * The filter keeps the subjects whose name contains it. The subjects are:
+ *   - the legacy gradient and value fBm, from tests/golden/wgsl/shader_nodes.wgsl
+ *   - each lattice kind (gradient, value, simplex, wavelet) in each style (fBm, ridged,
+ *     turbulence), with its _grad twin, from src/graph/nodes/noise/lattice.ts
+ *   - Cells' F1, F2 and F2 - F1; Gabor and sparse convolution; eroded gradient fBm
+ * The noise WGSL is bundled from the sources (tools/kernels_bundle.mjs), and each function is
+ * mapped to 0..1 as its node maps it, without the node's clamp, which can hide a NaN.
+ *
+ * For each subject it checks:
+ *   - range: finite, the mean near 0.5 for the centred kinds, at most 1% outside 0..1
+ *   - continuity across the first octave's lattice faces (integer planes; half-integer ones
+ *     for wavelet; simplex's skewed and inner faces), on both sides of zero: a step across a
+ *     face must not be much larger than the steps beside it, nor steeper than the bound
+ *   - a finite result for huge and infinite points and for each setting out of range
+ *   - lattice kinds: the twin's g against central differences of the value (relative error,
+ *     skipping samples within h of a ridged or turbulence kink), and the twin's value
+ *   - the bound ratio: the steepest sampled slope (|g|, or secants along random directions for
+ *     Cells) against the bound, octaveBound in tools/noise_bounds/octaves.mjs with L₀ from
+ *     BASIS_SLOPE (lattice.ts) and waveletSlopeBound() (wavelet_bound.ts), and 1 for F1 and F2,
+ *     2 for F2 - F1. It fails above the bound and under a third of it. Gabor, sparse and eroded
+ *     are shading only and have no bound.
  * Exits 1 if any check fails.
  */
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { connectApp } from "./cdp.mjs";
-import { loadKernels } from "./kernels_bundle.mjs";
+import { continuity, distribution, outOfRange, secants, stencil } from "./noise_check/cases.mjs";
+import { checkContinuity, checkDistribution, checkGradient, checkOutOfRange, checkSecants } from "./noise_check/checks.mjs";
+import { openGpu } from "./noise_check/gpu.mjs";
+import { K, OUT_FLOATS, SUBJECTS, shader } from "./noise_check/subjects.mjs";
 
-const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const read = (...p) => fs.readFileSync(path.join(repoRoot, ...p), "utf8");
-const paramsDecl = /PARAMS_DECL = "([^"]+)"/.exec(read("src", "graph", "codegen", "prelude.ts"))[1].replace("@group(0)", "@group(1)");
-// The wavelet tile moves to group 1 with the params, still at binding 8.
-const K = await loadKernels();
-const waveletDecl = K.WAVELET_DECL.replace("@group(0)", "@group(1)");
-const scene = read("tests", "golden", "wgsl", "shader_nodes.wgsl");
-
-/** The first octave's offset, which places its lattice planes; must match noise_wgsl.ts. */
-const OFFSET = [17.137, 31.711, 47.293];
-for (const v of OFFSET) {
-  if (!scene.includes(String(v))) {
-    throw new Error(`The noise offset changed: ${v} isn't in the golden`);
+const args = process.argv.slice(2);
+const cdpArgs = [];
+for (const flag of ["--port", "--profile"]) {
+  const i = args.indexOf(flag);
+  if (i >= 0) {
+    cdpArgs.push(...args.splice(i, 2));
   }
 }
+const filter = args.join(" ");
 
-// Each item is two vec4f: the point, then detail, roughness and lacunarity.
-const module = (kind) => `${paramsDecl}
-${waveletDecl}
-${scene}
-@group(0) @binding(0) var<storage, read> items: array<vec4f>;
-@group(0) @binding(1) var<storage, read_write> results: array<f32>;
-@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
-  // keeps the tile in the auto layout, so group 1 can always hold it
-  _ = wavelet_tile[0];
-  if (id.x >= arrayLength(&results)) { return; }
-  let p = items[id.x * 2u];
-  let a = items[id.x * 2u + 1u];
-  results[id.x] = noise_${kind}(p.xyz, a.x, a.y, a.z);
-}`;
+const N = 32768;
+const TRIPLES = 8192;
+const STENCILS = 2048;
+const SECANTS = 16384;
 
-const N = 65536;
-let seed = 12345;
-function rnd() {
-  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-  return seed / 4294967296;
-}
-const point = (r) => [0, 1, 2].map(() => (rnd() * 2 - 1) * r);
+/*
+ * Central differences step. Each octave's q = p·f + offset rounds to f32, which spoils a step
+ * too small for the first octave, while too large a step spoils the finest one's differences:
+ * 0.004 / sqrt(f_max) in p keeps both errors near 0.1%.
+ */
+const stencilStep = (s) => 0.004 / Math.sqrt(Math.min(Math.max(s[2], 1), 8) ** (Math.trunc(Math.min(Math.max(s[0], 1), 8)) - 1));
 
-const cases = [];
-for (const detail of [1, 2, 8]) {
-  cases.push({ name: `distribution, detail ${detail}`, items: Array.from({ length: N }, () => [...point(50), detail, 0.5, 2]) });
-}
-
-/** Points just either side of a lattice plane, as consecutive pairs. */
-const DELTA = 1e-3;
-const pairs = [];
-for (let i = 0; i < N / 2; i++) {
-  const p = point(8);
-  const axis = i % 3;
-  const plane = Math.round(rnd() * 100 - 50) - OFFSET[axis];
-  for (const side of [-0.5, 0.5]) {
-    const q = [...p];
-    q[axis] = plane + side * DELTA;
-    pairs.push([...q, 1, 0.5, 2]);
+function plan(subject) {
+  const runs = subject.distribution.map((s) => ({ name: `distribution ${JSON.stringify(s)}`, c: distribution(s, N), check: checkDistribution }));
+  const cont = subject.distribution[0];
+  runs.push({ name: "continuity", c: continuity(cont, subject.planes, subject.offset, TRIPLES), check: checkContinuity });
+  runs.push({ name: "out-of-range inputs", c: outOfRange(subject.settings, subject.defaults, subject.heavy), check: checkOutOfRange });
+  for (const s of subject.gradSettings ?? []) {
+    runs.push({ name: `gradient ${JSON.stringify(s)}`, c: stencil(s, STENCILS, stencilStep(s), 2), check: checkGradient });
   }
-}
-cases.push({ name: "continuity", items: pairs });
-
-const bad = [];
-const P = [0.3, 0.7, -1.1];
-for (const x of [1e9, -1e9, 1e30, -1e30, 3e38, Infinity, -Infinity]) {
-  bad.push([x, x, x, 8, 0.5, 2], [x, 0.3, 0.2, 2, 0.5, 8], [x, -x, 1, 8, 1, 100]);
-}
-for (const d of [-3, 0, 0.5, 100, 1e30, Infinity]) {
-  bad.push([...P, d, 0.5, 2]);
-}
-for (const r of [-1, -0.99, 0, 1, 2, 1e10, Infinity, -Infinity]) {
-  bad.push([...P, 2, r, 2], [...P, 8, r, 2]);
-}
-for (const l of [-5, 0, 1, 1e6, 1e30, Infinity, -Infinity]) {
-  bad.push([...P, 8, 0.5, l], [1e30, 1, 1, 8, 0.5, l]);
-}
-cases.push({ name: "out-of-range inputs", items: bad });
-
-const probe = `(async (modules, cases, wavelet) => {
-  const adapter = await navigator.gpu.requestAdapter();
-  const device = await adapter.requestDevice();
-  const out = [];
-  try {
-    const tile = device.createBuffer({ size: wavelet.length * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(tile, 0, new Float32Array(wavelet));
-    for (const [kind, code] of modules) {
-      const mod = device.createShaderModule({ code });
-      const errs = (await mod.getCompilationInfo()).messages.filter((m) => m.type === "error").map((m) => m.lineNum + ": " + m.message);
-      if (errs.length > 0) { throw new Error(errs.join("\\n")); }
-      const pipe = await device.createComputePipelineAsync({ layout: "auto", compute: { module: mod, entryPoint: "main" } });
-      const tileGroup = device.createBindGroup({ layout: pipe.getBindGroupLayout(1), entries: [{ binding: 8, resource: { buffer: tile } }] });
-      for (const c of cases) {
-        // JSON has no infinities, so they come as strings
-        const data = new Float32Array(c.items.length * 8);
-        c.items.forEach((it, i) => data.set([+it[0], +it[1], +it[2], 0, +it[3], +it[4], +it[5], 0], i * 8));
-        const items = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-        device.queue.writeBuffer(items, 0, data);
-        const size = c.items.length * 4;
-        const res = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-        const back = device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-        const bg = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: items } }, { binding: 1, resource: { buffer: res } }] });
-        const enc = device.createCommandEncoder();
-        const pass = enc.beginComputePass();
-        pass.setPipeline(pipe);
-        pass.setBindGroup(0, bg);
-        pass.setBindGroup(1, tileGroup);
-        pass.dispatchWorkgroups(Math.ceil(c.items.length / 64));
-        pass.end();
-        enc.copyBufferToBuffer(res, 0, back, 0, size);
-        device.queue.submit([enc.finish()]);
-        await back.mapAsync(GPUMapMode.READ);
-        const v = new Float32Array(back.getMappedRange());
-        const r = { kind, name: c.name, n: v.length, nonFinite: [], outside: 0, sum: 0, sq: 0, min: Infinity, max: -Infinity, jump: 0 };
-        for (let i = 0; i < v.length; i++) {
-          if (!Number.isFinite(v[i])) { r.nonFinite.push(i); continue; }
-          r.outside += v[i] < 0 || v[i] > 1 ? 1 : 0;
-          r.sum += v[i];
-          r.sq += v[i] * v[i];
-          r.min = Math.min(r.min, v[i]);
-          r.max = Math.max(r.max, v[i]);
-          if (i % 2 === 1) { r.jump = Math.max(r.jump, Math.abs(v[i] - v[i - 1])); }
-        }
-        out.push(r);
-      }
+  if (subject.secant) {
+    for (const s of subject.distribution) {
+      runs.push({ name: `slope ${JSON.stringify(s)}`, c: secants(s, SECANTS, 1e-3), check: checkSecants });
     }
-  } finally {
-    device.destroy();
   }
-  return out;
-})`;
+  return runs;
+}
 
-const jsonCases = cases.map((c) => ({ ...c, items: c.items.map((it) => it.map((x) => (Number.isFinite(x) ? x : String(x)))) }));
-const modules = ["gradient", "value"].map((k) => [k, module(k)]);
-const cdp = await connectApp(process.argv.slice(2));
-let results;
+const subjects = SUBJECTS.filter((s) => s.name.includes(filter));
+if (subjects.length === 0) {
+  throw new Error(`no subject matches '${filter}'`);
+}
+const gpu = await openGpu(cdpArgs, K.waveletTile());
+let failed = 0;
+let total = 0;
 try {
-  const r = await cdp.send("Runtime.evaluate", {
-    expression: `${probe}(${JSON.stringify(modules)}, ${JSON.stringify(jsonCases)}, ${JSON.stringify(Array.from(K.waveletTile()))})`,
-    awaitPromise: true,
-    returnByValue: true,
-  });
-  if (r.exceptionDetails) {
-    throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  for (const subject of subjects) {
+    const runs = plan(subject);
+    const results = await gpu.run(
+      shader(subject),
+      runs.map((r) => r.c),
+      OUT_FLOATS
+    );
+    runs.forEach((run, i) => {
+      const { problems, stats } = run.check(subject, run.c, results[i]);
+      total++;
+      failed += problems.length > 0 ? 1 : 0;
+      const tail = problems.length > 0 ? ` (${problems.join("; ")})` : "";
+      console.log(`${problems.length > 0 ? "FAIL" : "ok  "} ${subject.name}: ${run.name}: ${stats}${tail}`);
+    });
   }
-  results = r.result.value;
 } finally {
-  cdp.close();
+  await gpu.close();
 }
-
-let failed = false;
-for (const r of results) {
-  const mean = r.sum / r.n;
-  const std = Math.sqrt(Math.max(0, r.sq / r.n - mean * mean));
-  const problems = [];
-  if (r.nonFinite.length > 0) {
-    const items = cases.find((c) => c.name === r.name).items;
-    problems.push(`${r.nonFinite.length} not finite, e.g. ${JSON.stringify(items[r.nonFinite[0]].map(String))}`);
-  }
-  if (r.name.startsWith("distribution")) {
-    if (Math.abs(mean - 0.5) > 0.03) {
-      problems.push("mean isn't near 0.5");
-    }
-    if (r.outside / r.n > 0.01) {
-      problems.push("more than 1% outside 0..1");
-    }
-  }
-  // the steepest slope is about one unit per unit of distance, so a jump this size is a seam
-  if (r.name === "continuity" && r.jump > 5 * DELTA) {
-    problems.push(`jumps by ${r.jump.toFixed(4)} across a lattice plane`);
-  }
-  failed ||= problems.length > 0;
-  const stats = `mean ${mean.toFixed(3)} std ${std.toFixed(3)} range ${r.min.toFixed(3)}..${r.max.toFixed(3)} outside ${((100 * r.outside) / r.n).toFixed(2)}%`;
-  const jump = r.name === "continuity" ? ` jump ${r.jump.toFixed(5)}` : "";
-  console.log(`${problems.length > 0 ? "FAIL" : "ok  "} ${r.kind}: ${r.name}: ${stats}${jump}${problems.length > 0 ? ` (${problems.join("; ")})` : ""}`);
-}
-process.exit(failed ? 1 : 0);
+console.log(`\n${total - failed} of ${total} checks pass`);
+process.exit(failed > 0 ? 1 : 0);

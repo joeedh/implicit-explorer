@@ -20,8 +20,10 @@ fn noise_${gabor ? "gabor" : "sparse"}(p: vec3f, impulses: f32${gabor ? ", frequ
       ? `
   let freq = clamp(frequency, 0.0, 16.0);
   let a = clamp(bandwidth, 0.05, 4.0);
-  let dl = length(dir);
-  let fixed_dir = select(vec3f(0.0), dir / dl, dl > 1e-6);`
+  // clamped first, since an infinite component would make dir / dl NaN
+  let dc = clamp(dir, vec3f(-1e9), vec3f(1e9));
+  let dl = length(dc);
+  let fixed_dir = select(vec3f(0.0), dc / dl, dl > 1e-6);`
       : ""
   }
   var sum = 0.0;

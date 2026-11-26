@@ -129,9 +129,9 @@ export const SIMPLEX_SCALE = "78.3";
 
 /**
  * Each basis's slope bound in noise space, scale included: the worst case over every hash
- * outcome, from tools/noise_bounds.mjs. The real hash reaches 3.84 of gradient's 7.42.
+ * outcome, from tools/noise_bounds.mjs. The real hash reaches 3.84 of gradient's 7.43.
  */
-export const BASIS_SLOPE = { gradient: 7.42, value: 3.762, simplex: 7.12 } as const;
+export const BASIS_SLOPE = { gradient: 7.43, value: 3.762, simplex: 7.12 } as const;
 
 const simplexBasis: LatticeBasis = {
   wgsl: `

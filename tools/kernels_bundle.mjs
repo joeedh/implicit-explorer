@@ -18,6 +18,12 @@ export { prelude, PARAMS_DECL, WAVELET_DECL } from "./src/graph/codegen/prelude.
 export { DualWgsl } from "./src/graph/codegen/dual_prelude.ts";
 export { helperPrelude } from "./src/graph/expr/builtins.ts";
 export { WAVELET_BYTES, waveletTile } from "./src/graph/nodes/noise/wavelet.ts";
+export { waveletSlopeBound } from "./src/graph/nodes/noise/wavelet_bound.ts";
+export { CLAMP_Q, NoiseStyle, OCTAVE_OFFSET } from "./src/graph/nodes/noise/common.ts";
+export { BASIS_SLOPE, OCTAVES_HEAD, latticeModule, latticeNoise, latticeNoiseGrad } from "./src/graph/nodes/noise/lattice.ts";
+export { cellsHelper } from "./src/graph/nodes/noise/cells.ts";
+export { sparseHelper } from "./src/graph/nodes/noise/sparse.ts";
+export { erodedHelper } from "./src/graph/nodes/noise/warp.ts";
 `;
 
 export async function loadKernels() {

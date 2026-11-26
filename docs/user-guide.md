@@ -162,7 +162,7 @@ A group is a set of nodes used as one node. All its instances share one definiti
 
   | Kind | Smooth | Ridged, Turbulence |
   |---|---|---|
-  | Gradient | 4.95 | 9.9 |
+  | Gradient | 4.96 | 9.91 |
   | Value | 2.51 | 5.02 |
   | Simplex | 4.75 | 9.5 |
   | Wavelet | 2.36 | 4.71 |
