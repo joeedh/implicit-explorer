@@ -228,6 +228,21 @@ Pushes a shape's surface in or out by an amount, usually computed by an Expressi
 
 Output: Shape (shape).
 
+### Rock Detail
+
+Adds rocky lumps to a shape's surface, finer with each layer. Unlike Displace with a noise, the result stays a true distance, so it renders as fast as the shape itself
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Shape | shape |  | The shape to add detail to |
+| Scale | setting | 4 | How many lumps of the first layer fit in one unit of distance |
+| Layers | setting | 4 | How many layers of finer lumps to add, from 1 to 8. Each one halves the size |
+| Lump size | setting | 0.8 | How large the lumps are, from 0 to 1, as a share of the largest size that keeps them separate |
+| Band | setting | 0.1 | How far from the surface lumps reach, in units of the layer's cell size |
+| Smoothness | setting | 0.3 | How softly the lumps blend into the surface, in units of the layer's cell size |
+
+Output: Shape (shape).
+
 ### Expression
 
 A shape or value written as code. The point is p; a shape input s is evaluated with s(point).
@@ -305,18 +320,45 @@ A color you set, for feeding several inputs at once
 
 Output: Color (color).
 
-### Noise
+### Gabor Noise
 
-A random texture that varies smoothly in space, from 0 to 1
+Noise made of short wave trains, for stripes, grain and brushed patterns. Materials only
 
 | Input | Kind | Default | What it does |
 |---|---|---|---|
-| Vector | vector |  | Where to sample the noise. Unlinked, it's the local position, so the texture moves with a shape whose Set Material comes before its Transform |
-| Scale | number | 5 | How many features fit in one unit of distance |
+| Vector | vector |  | Where to sample the noise. Unlinked, it's the local position: in a material, the space of the Set Material node, so the texture moves with a shape whose Set Material comes before its Transform; in the shape graph, the point being evaluated |
+| Scale | number | 4 | How many features fit in one unit of distance |
+| Frequency | number | 2 | How many waves fit in one cell, from 0 to 16 |
+| Direction | vector | 0, 0, 0 | Which way the waves run. Zero makes each spot pick its own direction |
+| Bandwidth | number | 1 | How quickly each wave train fades, from 0.05 to 4. Higher is shorter |
+| Impulses | number | 4 | How many random spots each cell holds, from 1 to 16. More is smoother and slower |
+
+Output: Value (number).
+
+### Spot Noise
+
+Noise made of soft round spots of random strength, scattered in space. Materials only
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Vector | vector |  | Where to sample the noise. Unlinked, it's the local position: in a material, the space of the Set Material node, so the texture moves with a shape whose Set Material comes before its Transform; in the shape graph, the point being evaluated |
+| Scale | number | 4 | How many features fit in one unit of distance |
+| Impulses | number | 4 | How many random spots each cell holds, from 1 to 16. More is smoother and slower |
+
+Output: Value (number).
+
+### Eroded Noise
+
+Layered noise whose finer layers fade on steep slopes, like weathered terrain. Materials only
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Vector | vector |  | Where to sample the noise. Unlinked, it's the local position: in a material, the space of the Set Material node, so the texture moves with a shape whose Set Material comes before its Transform; in the shape graph, the point being evaluated |
+| Scale | number | 3 | How many features fit in one unit of distance |
 | Detail | number | 2 | How many layers of finer noise to add, from 1 to 8 |
 | Roughness | number | 0.5 | How strong each finer layer is next to the one before, from 0 to 1 |
 | Lacunarity | number | 2 | How much finer each layer is than the one before, from 1 to 8 |
-| Kind | setting: Gradient, Value | Gradient | Gradient noise looks more natural; Value noise is blockier, with stronger contrast |
+| Erosion | number | 1 | How strongly slopes smooth out the finer layers, from 0 to 16 |
 
 Output: Value (number).
 
@@ -377,3 +419,45 @@ Splits a vector into its three components
 | Vector | vector | 0, 0, 0 | The vector to split |
 
 Outputs: X (number), Y (number), Z (number).
+
+### Noise
+
+A random pattern that varies smoothly in space, from 0 to 1
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Vector | vector |  | Where to sample the noise. Unlinked, it's the local position: in a material, the space of the Set Material node, so the texture moves with a shape whose Set Material comes before its Transform; in the shape graph, the point being evaluated |
+| Scale | number | 5 | How many features fit in one unit of distance |
+| Detail | number | 2 | How many layers of finer noise to add, from 1 to 8 |
+| Roughness | number | 0.5 | How strong each finer layer is next to the one before, from 0 to 1 |
+| Lacunarity | number | 2 | How much finer each layer is than the one before, from 1 to 8 |
+| Kind | setting: Gradient, Value, Simplex, Wavelet | Gradient | Gradient noise looks natural. Value noise is blockier, with stronger contrast. Simplex is like Gradient, faster, with fewer straight lines. Wavelet keeps each layer to one size of feature, so fine layers don't blur |
+| Style | setting: Smooth, Ridged, Turbulence | Smooth | How the layers add up. Smooth sums them. Ridged makes sharp crests where the noise crosses its middle, as in mountain ranges. Turbulence makes sharp creases there instead, as in billowing smoke |
+
+Output: Value (number).
+
+### Cells
+
+Distances to random points scattered in space, which form cells like stones, scales or foam
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Vector | vector |  | Where to sample the noise. Unlinked, it's the local position: in a material, the space of the Set Material node, so the texture moves with a shape whose Set Material comes before its Transform; in the shape graph, the point being evaluated |
+| Scale | number | 5 | How many features fit in one unit of distance |
+| Randomness | number | 1 | How far the points stray from a regular grid, from 0 to 1 |
+| Kind | setting: Nearest, Second nearest, Edges | Nearest | Nearest is the distance to the nearest point, round bumps. Second nearest is to the next one, which looks like cracked mud. Edges is their difference, 0 on the borders between cells |
+
+Outputs: Distance (number), Cell value (number).
+
+### Warp
+
+Moves a point by a smooth random amount. Feed the result to another noise's Vector to make swirls and folds
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Vector | vector |  | Where to sample the noise. Unlinked, it's the local position: in a material, the space of the Set Material node, so the texture moves with a shape whose Set Material comes before its Transform; in the shape graph, the point being evaluated |
+| Strength | number | 0.25 | How far the point moves at most |
+| Scale | number | 2 | How many features fit in one unit of distance |
+| Detail | number | 2 | How many layers of finer movement, from 1 to 8 |
+
+Output: Vector (vector).

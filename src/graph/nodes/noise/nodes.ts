@@ -1,0 +1,296 @@
+import { EnumProperty, nodegraph } from "../../../pathux_core.js";
+import { GraphFamily } from "../../../core/document/families.js";
+import { AppNode, type NodeFamily } from "../../base.js";
+import type { EmitContext, EmitOutputs } from "../../codegen/context.js";
+import { ScalarSocket, VectorSocket } from "../../sockets.js";
+import { NOISE_COST, NoiseStyle } from "./common.js";
+
+export { NoiseStyle };
+import { latticeNoise, type LatticeKind } from "./lattice.js";
+import { cellsHelper } from "./cells.js";
+import { MAX_IMPULSES, sparseHelper } from "./sparse.js";
+import { erodedHelper, warpExpr } from "./warp.js";
+
+/** Noise nodes that both graphs use. */
+class NoiseNode extends AppNode {
+  static override nodeFamily(): NodeFamily {
+    return "both";
+  }
+}
+
+/** Noise nodes whose slope can't be usefully bounded, so the shape graph doesn't list them. */
+class ShadingNoiseNode extends AppNode {
+  static override nodeFamily(): NodeFamily {
+    return GraphFamily.SHADER;
+  }
+}
+
+/** The point a noise samples: its vector input, or the local point of the graph it's in. */
+function samplePoint(ctx: EmitContext): string {
+  if (ctx.linked("vector")) {
+    return ctx.input("vector");
+  }
+  return ctx.family === GraphFamily.IMPLICIT ? ctx.p : `${ctx.si}.Plocal`;
+}
+
+const VECTOR_TIP =
+  "Where to sample the noise. Unlinked, it's the local position: in a material, the space of the Set Material node, so " +
+  "the texture moves with a shape whose Set Material comes before its Transform; in the shape graph, the point being evaluated";
+
+const vectorIn = () => new VectorSocket("in", { uiName: "Vector", description: VECTOR_TIP, noDefault: true });
+const scaleIn = (value: number) =>
+  new ScalarSocket("in", { uiName: "Scale", description: "How many features fit in one unit of distance" }, value);
+const octaveInputs = () => ({
+  detail: new ScalarSocket("in", { uiName: "Detail", description: "How many layers of finer noise to add, from 1 to 8" }, 2),
+  roughness: new ScalarSocket(
+    "in",
+    { uiName: "Roughness", description: "How strong each finer layer is next to the one before, from 0 to 1" },
+    0.5
+  ),
+  lacunarity: new ScalarSocket(
+    "in",
+    { uiName: "Lacunarity", description: "How much finer each layer is than the one before, from 1 to 8" },
+    2
+  ),
+});
+
+export enum NoiseKind {
+  GRADIENT,
+  VALUE,
+  SIMPLEX,
+  WAVELET,
+}
+
+const KIND_NAME: Record<NoiseKind, LatticeKind> = {
+  [NoiseKind.GRADIENT]: "gradient",
+  [NoiseKind.VALUE]: "value",
+  [NoiseKind.SIMPLEX]: "simplex",
+  [NoiseKind.WAVELET]: "wavelet",
+};
+
+export class TexNoise extends NoiseNode {
+  static override graphDef(): nodegraph.NodeDef {
+    return {
+      typeName: "TexNoise",
+      uiName: "Noise",
+      description: "A random pattern that varies smoothly in space, from 0 to 1",
+      inputs: { vector: vectorIn(), scale: scaleIn(5), ...octaveInputs() },
+      outputs: { value: new ScalarSocket("out", { uiName: "Value", description: "The noise, from 0 to 1" }) },
+      props: {
+        kind: new EnumProperty(NoiseKind.GRADIENT, {
+          Gradient: NoiseKind.GRADIENT,
+          Value: NoiseKind.VALUE,
+          Simplex: NoiseKind.SIMPLEX,
+          Wavelet: NoiseKind.WAVELET,
+        })
+          .setUIName("Kind")
+          .setDescription(
+            "Gradient noise looks natural. Value noise is blockier, with stronger contrast. Simplex is like Gradient, " +
+              "faster, with fewer straight lines. Wavelet keeps each layer to one size of feature, so fine layers don't blur"
+          ),
+        style: new EnumProperty(NoiseStyle.FBM, {
+          Smooth: NoiseStyle.FBM,
+          Ridged: NoiseStyle.RIDGED,
+          Turbulence: NoiseStyle.TURBULENCE,
+        })
+          .setUIName("Style")
+          .setDescription(
+            "How the layers add up. Smooth sums them. Ridged makes sharp crests where the noise crosses its middle, as in " +
+              "mountain ranges. Turbulence makes sharp creases there instead, as in billowing smoke"
+          ),
+      },
+    };
+  }
+
+  override emit(ctx: EmitContext): EmitOutputs {
+    const kind = KIND_NAME[ctx.constant("kind") as NoiseKind] ?? "gradient";
+    const style = (ctx.constant("style") as NoiseStyle | undefined) ?? NoiseStyle.FBM;
+    let noise: ReturnType<typeof latticeNoise>;
+    try {
+      noise = latticeNoise(ctx, kind, style);
+    } catch {
+      ctx.error(`The ${kind} noise isn't available in this version`);
+      return { value: "0.5" };
+    }
+    ctx.cost(NOISE_COST);
+    const args = ["detail", "roughness", "lacunarity"].map((k) => ctx.input(k)).join(", ");
+    const raw = `${noise.fn}(${samplePoint(ctx)} * ${ctx.input("scale")}, ${args})`;
+    const mapped = noise.mapped || style !== NoiseStyle.FBM ? raw : `(0.5 + 0.5 * ${raw})`;
+    return { value: ctx.temp(`clamp(${mapped}, 0.0, 1.0)`) };
+  }
+}
+nodegraph.registerNodeType(TexNoise);
+
+export enum CellsKind {
+  F1,
+  F2,
+  F2_MINUS_F1,
+}
+
+export class TexCells extends NoiseNode {
+  static override graphDef(): nodegraph.NodeDef {
+    return {
+      typeName: "TexCells",
+      uiName: "Cells",
+      description: "Distances to random points scattered in space, which form cells like stones, scales or foam",
+      inputs: {
+        vector: vectorIn(),
+        scale: scaleIn(5),
+        randomness: new ScalarSocket(
+          "in",
+          { uiName: "Randomness", description: "How far the points stray from a regular grid, from 0 to 1" },
+          1
+        ),
+      },
+      outputs: {
+        distance: new ScalarSocket("out", {
+          uiName: "Distance",
+          description: "The distance the Kind picks, in cells, from 0 to 1",
+        }),
+        cell: new ScalarSocket("out", {
+          uiName: "Cell value",
+          description: "A random number from 0 to 1 for the nearest point's cell. It jumps at cell borders",
+        }),
+      },
+      props: {
+        kind: new EnumProperty(CellsKind.F1, {
+          Nearest: CellsKind.F1,
+          "Second nearest": CellsKind.F2,
+          Edges: CellsKind.F2_MINUS_F1,
+        })
+          .setUIName("Kind")
+          .setDescription(
+            "Nearest is the distance to the nearest point, round bumps. Second nearest is to the next one, which looks " +
+              "like cracked mud. Edges is their difference, 0 on the borders between cells"
+          ),
+      },
+    };
+  }
+
+  override emit(ctx: EmitContext): EmitOutputs {
+    const fn = cellsHelper(ctx);
+    ctx.cost(2 * NOISE_COST);
+    const c = ctx.temp(`${fn}(${samplePoint(ctx)} * ${ctx.input("scale")}, ${ctx.input("randomness")})`);
+    const kind = ctx.constant("kind") as CellsKind;
+    const d = kind === CellsKind.F2 ? `${c}.f2` : kind === CellsKind.F2_MINUS_F1 ? `(${c}.f2 - ${c}.f1)` : `${c}.f1`;
+    return { distance: ctx.temp(`clamp(${d}, 0.0, 1.0)`), cell: `${c}.id` };
+  }
+}
+nodegraph.registerNodeType(TexCells);
+
+export class TexWarp extends NoiseNode {
+  static override graphDef(): nodegraph.NodeDef {
+    return {
+      typeName: "TexWarp",
+      uiName: "Warp",
+      description:
+        "Moves a point by a smooth random amount. Feed the result to another noise's Vector to make swirls and folds",
+      inputs: {
+        vector: vectorIn(),
+        strength: new ScalarSocket("in", { uiName: "Strength", description: "How far the point moves at most" }, 0.25),
+        scale: scaleIn(2),
+        detail: new ScalarSocket("in", { uiName: "Detail", description: "How many layers of finer movement, from 1 to 8" }, 2),
+      },
+      outputs: { vector: new VectorSocket("out", { uiName: "Vector", description: "The moved point" }) },
+    };
+  }
+
+  override emit(ctx: EmitContext): EmitOutputs {
+    ctx.cost(3 * NOISE_COST);
+    const v = ctx.temp(samplePoint(ctx));
+    return { vector: ctx.temp(warpExpr(ctx, v, ctx.input("strength"), ctx.input("scale"), ctx.input("detail"))) };
+  }
+}
+nodegraph.registerNodeType(TexWarp);
+
+const impulsesIn = () =>
+  new ScalarSocket(
+    "in",
+    { uiName: "Impulses", description: `How many random spots each cell holds, from 1 to ${MAX_IMPULSES}. More is smoother and slower` },
+    4
+  );
+
+export class TexGabor extends ShadingNoiseNode {
+  static override graphDef(): nodegraph.NodeDef {
+    return {
+      typeName: "TexGabor",
+      uiName: "Gabor Noise",
+      description: "Noise made of short wave trains, for stripes, grain and brushed patterns. Materials only",
+      inputs: {
+        vector: vectorIn(),
+        scale: scaleIn(4),
+        frequency: new ScalarSocket("in", { uiName: "Frequency", description: "How many waves fit in one cell, from 0 to 16" }, 2),
+        direction: new VectorSocket(
+          "in",
+          { uiName: "Direction", description: "Which way the waves run. Zero makes each spot pick its own direction" },
+          [0, 0, 0]
+        ),
+        bandwidth: new ScalarSocket(
+          "in",
+          { uiName: "Bandwidth", description: "How quickly each wave train fades, from 0.05 to 4. Higher is shorter" },
+          1
+        ),
+        impulses: impulsesIn(),
+      },
+      outputs: { value: new ScalarSocket("out", { uiName: "Value", description: "The noise, from 0 to 1" }) },
+    };
+  }
+
+  override emit(ctx: EmitContext): EmitOutputs {
+    const fn = sparseHelper(ctx, true);
+    ctx.cost(4 * NOISE_COST);
+    const args = [ctx.input("impulses"), ctx.input("frequency"), ctx.input("direction"), ctx.input("bandwidth")].join(", ");
+    return { value: ctx.temp(`clamp(0.5 + 0.5 * ${fn}(${samplePoint(ctx)} * ${ctx.input("scale")}, ${args}), 0.0, 1.0)`) };
+  }
+}
+nodegraph.registerNodeType(TexGabor);
+
+export class TexSparse extends ShadingNoiseNode {
+  static override graphDef(): nodegraph.NodeDef {
+    return {
+      typeName: "TexSparse",
+      uiName: "Spot Noise",
+      description: "Noise made of soft round spots of random strength, scattered in space. Materials only",
+      inputs: { vector: vectorIn(), scale: scaleIn(4), impulses: impulsesIn() },
+      outputs: { value: new ScalarSocket("out", { uiName: "Value", description: "The noise, from 0 to 1" }) },
+    };
+  }
+
+  override emit(ctx: EmitContext): EmitOutputs {
+    const fn = sparseHelper(ctx, false);
+    ctx.cost(3 * NOISE_COST);
+    return {
+      value: ctx.temp(`clamp(0.5 + 0.5 * ${fn}(${samplePoint(ctx)} * ${ctx.input("scale")}, ${ctx.input("impulses")}), 0.0, 1.0)`),
+    };
+  }
+}
+nodegraph.registerNodeType(TexSparse);
+
+export class TexEroded extends ShadingNoiseNode {
+  static override graphDef(): nodegraph.NodeDef {
+    return {
+      typeName: "TexEroded",
+      uiName: "Eroded Noise",
+      description: "Layered noise whose finer layers fade on steep slopes, like weathered terrain. Materials only",
+      inputs: {
+        vector: vectorIn(),
+        scale: scaleIn(3),
+        ...octaveInputs(),
+        erosion: new ScalarSocket(
+          "in",
+          { uiName: "Erosion", description: "How strongly slopes smooth out the finer layers, from 0 to 16" },
+          1
+        ),
+      },
+      outputs: { value: new ScalarSocket("out", { uiName: "Value", description: "The noise, from 0 to 1" }) },
+    };
+  }
+
+  override emit(ctx: EmitContext): EmitOutputs {
+    const fn = erodedHelper(ctx, "gradient");
+    ctx.cost(2 * NOISE_COST);
+    const args = ["detail", "roughness", "lacunarity", "erosion"].map((k) => ctx.input(k)).join(", ");
+    return { value: ctx.temp(`clamp(0.5 + 0.5 * ${fn}(${samplePoint(ctx)} * ${ctx.input("scale")}, ${args}), 0.0, 1.0)`) };
+  }
+}
+nodegraph.registerNodeType(TexEroded);

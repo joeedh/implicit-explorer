@@ -4,3 +4,4 @@ export * from "./primitives.js";
 export * from "./combine.js";
 export * from "./domain.js";
 export * from "./misc.js";
+export * from "./rock.js";

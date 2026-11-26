@@ -1,4 +1,4 @@
-import { nodegraph } from "../pathux_core.js";
+import { nodegraph, type StructReader } from "../pathux_core.js";
 import { GraphFamily } from "../core/document/families.js";
 import type { DualContext, EmitContext, EmitOutputs } from "./codegen/context.js";
 
@@ -22,6 +22,29 @@ export class AppNode extends nodegraph.Node {
 
   /** Inputs whose gradient this node takes through EmitContext.gradient (plan 0008). */
   static gradientInputs: readonly string[] = [];
+
+  override loadSTRUCT(reader: StructReader<this>): void {
+    super.loadSTRUCT(reader);
+    this.refreshProps();
+  }
+
+  /**
+   * Gives a loaded node's props the definition's items, names, descriptions and limits, and
+   * keeps the saved values. path.ux keeps the file's own prop objects, so without this an old
+   * file's enum never offers a newer item (plan 0009).
+   */
+  private refreshProps(): void {
+    const defs = this.def.props ?? {};
+    for (const k in defs) {
+      const saved = this.props[k];
+      if (saved === undefined || saved.constructor !== defs[k].constructor) {
+        continue;
+      }
+      const fresh = defs[k].copy() as typeof saved;
+      fresh.setValue(saved.getValue());
+      this._adoptProp(k, fresh);
+    }
+  }
 
   /** Called once per scope the node is evaluated in; returns WGSL for each output socket. */
   emit(ctx: EmitContext): EmitOutputs {

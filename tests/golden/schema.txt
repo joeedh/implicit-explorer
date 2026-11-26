@@ -1119,6 +1119,17 @@ inputs : array(abstract(pathux.NodeSocketBase));
 outputs : array(abstract(pathux.NodeSocketBase));
 VERSION : int;
 }
+graph.ImpRockDetail id=1717888332 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
 graph.ShdOutput id=1607393090 {
 id : string;
 label : optional(string);
@@ -1186,6 +1197,61 @@ outputs : array(abstract(pathux.NodeSocketBase));
 VERSION : int;
 }
 graph.TexNoise id=1988739539 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.TexCells id=216060334 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.TexWarp id=1959783311 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.TexGabor id=805226936 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.TexSparse id=333251681 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.TexEroded id=283069909 {
 id : string;
 label : optional(string);
 pos : vec2;
