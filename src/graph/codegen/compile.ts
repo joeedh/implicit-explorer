@@ -5,6 +5,7 @@ import { coerceWgsl } from "../sockets.js";
 import type { EmitContext, EmitOutputs } from "./context.js";
 import { prelude } from "./prelude.js";
 import { readNodeProp } from "./readprop.js";
+import { BoundTracker, isLinked, UNKNOWN } from "./bounds.js";
 import { DualEmitter } from "./dual.js";
 import { fallback, Scope, type Line } from "./scope.js";
 
@@ -91,6 +92,7 @@ export function hashText(s: string): string {
 
 export class Compiler {
   readonly dual: DualEmitter = new DualEmitter(this);
+  readonly bounds: BoundTracker = new BoundTracker((node, scope) => this.context(node, scope));
   readonly slots: ParamSlot[] = [];
   readonly messages: NodeMessage[] = [];
   private readonly slotIndex = new Map<Node, Map<string, ParamSlot>>();
@@ -226,6 +228,7 @@ export class Compiler {
     for (const k in node.outputs) {
       out[k] ??= fallback(node.outputs[k].type, scope);
     }
+    this.bounds.checkVarying(node, scope, (m) => this.message(node, m, true));
     scope.memo.set(node, out);
     scope.emissions++;
     return out;
@@ -260,10 +263,7 @@ export class Compiler {
       p: scope.p,
       si: "si",
       input: (name) => this.input(node, name, scope),
-      linked: (name) => {
-        const sock = node.inputs[name];
-        return sock !== undefined && sock.resolvedEdges().some((src) => src.dir === "out" || sock.defaultIsEditable);
-      },
+      linked: (name) => isLinked(node, name),
       param: (key) => this.param(node, key),
       packed: (width, pack) => this.packed(node, width, pack),
       read: (key) => readNodeProp(node, key),
@@ -299,6 +299,7 @@ export class Compiler {
         this.scaled = true;
       },
       gradient: (name) => this.dual.gradient(node, name, scope),
+      bound: (name) => (scope.family === GraphFamily.IMPLICIT ? this.bounds.input(node, name, scope) : UNKNOWN),
       materialIds: this.materialIds,
       error: (message) => this.message(node, message),
       warn: (message) => this.message(node, message, true),

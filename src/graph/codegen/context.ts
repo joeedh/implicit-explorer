@@ -1,5 +1,6 @@
 import type { GraphFamily } from "../../core/document/families.js";
 import type { WireType } from "../sockets.js";
+import type { Bound } from "./bounds.js";
 import type { DualWgsl } from "./dual_prelude.js";
 
 /** WGSL for each output socket, keyed by socket name. */
@@ -89,6 +90,12 @@ export interface EmitContext {
    * class's gradientInputs.
    */
   gradient(name: string): string;
+
+  /**
+   * How float or vector input `name` changes over space: its slope and magnitude bounds, read
+   * on the CPU (plan 0009). Meaningful in the implicit graph; a shader graph's are unknown.
+   */
+  bound(name: string): Bound;
 
   /** The ids of the document's materials. */
   readonly materialIds: ReadonlySet<number>;

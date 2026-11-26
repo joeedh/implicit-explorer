@@ -218,13 +218,13 @@ Output: Position (vector).
 
 ### Displace
 
-Pushes a shape's surface in or out by an amount, usually computed by an Expression from Position. Positive amounts shrink the shape, negative ones grow it
+Pushes a shape's surface in or out by an amount, often a noise or an Expression of Position. Positive amounts shrink the shape, negative ones grow it
 
 | Input | Kind | Default | What it does |
 |---|---|---|---|
 | Shape | shape |  | The shape to displace |
 | Amount | number | 0 | How far to move the surface at this point |
-| Steepness | setting | 1 | The most the amount changes per unit of distance. Too low a value makes holes and speckles; too high a value only slows rendering. An Expression's Lipschitz setting is a good value |
+| Steepness | setting | 1 | Only used when the app can't work out how fast Amount changes, as for an Expression: then set it to the most Amount changes per unit of distance. Too low a value makes holes and speckles; too high a value only slows rendering |
 
 Output: Shape (shape).
 

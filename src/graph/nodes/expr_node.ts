@@ -342,6 +342,11 @@ export class ImpExpr extends ExprNodeBase {
     super();
     this.applySpec([], "sdf");
   }
+
+  /** Its Distance scale covers whatever the script does with its inputs. */
+  override takesVarying(): boolean {
+    return true;
+  }
 }
 nodegraph.registerNodeType(ImpExpr);
 

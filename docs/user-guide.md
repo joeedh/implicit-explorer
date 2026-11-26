@@ -112,9 +112,15 @@ the true distance makes it step through the surface, which shows as holes and sp
 reports much less makes it take many small steps.
 
 - An **Expression** node may report too much. Raise its **Distance scale** until the holes go away.
-- So may a **Displace** node. Raise its **Steepness**. For a noise linked straight to Amount, the
-  table under Noise gives the value to use.
+- **Displace** works out how fast its Amount can change when the Amount is built from Noise, Cells,
+  Warp, Position, Value, Math, Combine XYZ and Separate XYZ nodes. It then ignores Steepness, and
+  is safe and fast. Far from the surface it takes full steps.
+- For any other Amount, such as an Expression of Position, Displace says so and uses
+  **Steepness**: raise it until the holes go away. Power and Modulo of a changing value, and a noise
+  whose settings change from point to point, count as other too.
 - All the other nodes report a distance that's safe, as long as their inputs do.
+- A shape node warns when an input other than Displace's Amount gets a value that changes from
+  point to point, such as a Sphere's Radius from a noise. Its shape may then show holes.
 - The debug view **Distance slope** shows how close a field is to ideal, and **Steps** shows where
   the time goes.
 
@@ -157,19 +163,10 @@ A group is a set of nodes used as one node. All its instances share one definiti
 | Eroded Noise | materials | layered noise whose finer layers fade on steep slopes |
 
 - Every noise is from 0 to 1. Scale sets how many features fit in a unit; Detail adds finer layers.
-- **Steepness for Displace**, for a noise linked straight to Amount: the steepest a noise can
-  change per unit of distance. With Detail 2, Roughness 0.5 and Lacunarity 2, it's Scale times:
-
-  | Kind | Smooth | Ridged, Turbulence |
-  |---|---|---|
-  | Gradient | 4.96 | 9.91 |
-  | Value | 2.51 | 5.02 |
-  | Simplex | 4.75 | 9.5 |
-  | Wavelet | 2.36 | 4.71 |
-
-  Cells is Scale times 1 for Nearest and Second nearest, and 2 for Edges. Scale the value by
-  whatever multiplies the noise before Displace. A higher Steepness is always safe but slower.
-- A later version works the Steepness out by itself.
+- Displace needs no Steepness for a noise; see Holes, speckles and slowness. A high Scale or
+  Detail makes the noise steeper, which slows rendering near the surface.
+- A file saved with a hand-set Steepness now uses the worked-out value instead. That's always safe,
+  but it can be slower than a Steepness that was tuned low by eye.
 
 ## Expressions
 

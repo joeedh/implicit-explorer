@@ -68,6 +68,15 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
 - Every distance must be 1-Lipschitz. A node that has to scale its distance down to get there calls
   `ctx.scalesDistance()` and keeps the unscaled one as `SdfHit.near`.
 - `CompiledScene.hash` covers the code but not the values or positions.
+- `codegen/bounds.ts` tracks how each shape-graph value changes over space (plan 0009): a slope
+  bound `L` and a magnitude bound `M`, relative to the scope's point. They're CPU thunks over the
+  props, so they never depend on the point, and each Displace packs its two into one parameter
+  that's refreshed on every upload.
+  - A node gives rules with `bounds(ctx)`; one without them gets "steady" when nothing feeding it
+    changes over space (`readsPoint` and the inputs), and "unknown" otherwise.
+  - Displace divides by `1 + L` near the surface, and uses `d ± M` far from it. With `L` unknown it
+    falls back to Steepness and warns.
+  - A shape node warns about a changing value on an input outside its `varyingInputs`.
 - **Gradients** (`docs/plans/0008-autodiff.md`) work by forward-mode automatic differentiation.
   - A node lists inputs in `gradientInputs` and calls `ctx.gradient(name)`. The codegen
     (`codegen/dual.ts`) emits that input's subtree as dual numbers: `D1`–`D4` structs holding a
@@ -88,8 +97,7 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
   work in both graphs. Each lattice noise has a value function and a gradient twin
   (`NoiseSample`), for automatic differentiation (plan 0008).
 - Every noise that the shape graph offers has a proven slope bound (`BASIS_SLOPE`, the wavelet
-  tile's bound), from `tools/noise_bounds.mjs`. Displace's Steepness has to be at least the bound
-  of its amount; plan 0009's Phase 2 will track the bounds in the codegen.
+  tile's bound), from `tools/noise_bounds.mjs`, which the codegen's bound tracking uses.
 - Gabor, Spot and Eroded noise are materials only: their bounds are too loose to march by.
 - Wavelet noise reads a 32³ tile, built once on the CPU and bound at group 0, binding 8 of every
   trace pipeline (`WAVELET_DECL`).

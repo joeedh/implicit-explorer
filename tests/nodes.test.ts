@@ -85,6 +85,9 @@ function compiled(doc: Document) {
   return s;
 }
 
+/** The slope bound each noise Displace scene expects the codegen to track. */
+const TRACKED: Record<string, number> = {};
+
 /**
  * One small scene per node, for tools/lipschitz_check.mjs. The header holds the half size
  * of the box to sample, the largest Lipschitz value the node may show, and the params.
@@ -210,6 +213,7 @@ function noiseDisplaceCases() {
   };
   const out: typeof LIP_CASES = {};
   for (const [name, c] of Object.entries(cases)) {
+    TRACKED[`displace_${name}`] = c.bound;
     out[`displace_${name}`] = {
       box: 2,
       limit: 1,
@@ -229,7 +233,8 @@ function noiseDisplaceCases() {
             link(g, shape(g, C(TexWarp)), "vector", n, "vector");
           }
         }
-        d.props.steepness.setValue(c.bound as never);
+        // ignored when the bound is tracked; 0 would make holes if it weren't
+        d.props.steepness.setValue(0 as never);
         return d;
       },
     };
@@ -239,6 +244,17 @@ function noiseDisplaceCases() {
 
 
 describe("implicit nodes", () => {
+  it("tracks each noise's slope bound for Displace", () => {
+    expect(Object.keys(TRACKED).length).toBe(7);
+    for (const [name, expected] of Object.entries(TRACKED)) {
+      const doc = scene((g) => LIP_CASES[name].build(g));
+      const slot = compiled(doc).slots.find((sl) => sl.node instanceof ImpDisplace && sl.pack !== undefined);
+      const [L, M] = slot!.pack!();
+      expect(L / expected, name).toBeCloseTo(1, 4);
+      expect(M, name).toBeCloseTo(1, 4);
+    }
+  });
+
   it("compiles every primitive", () => {
     const doc = scene((g) => {
       const prims = [C(ImpSphere), C(ImpBox), C(ImpTorus), C(ImpCylinder), C(ImpCapsule), C(ImpPlane)].map((c) => shape(g, c));

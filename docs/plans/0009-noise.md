@@ -277,6 +277,56 @@ integer, which makes the noise jump. Otherwise `L` is unknown.
 - **Precision far from the origin.** The hash takes integer cells, so the lattice stays exact,
   but the fraction loses bits past about 10⁵.
 
+## Phase 2 as built (2026-11-26)
+
+Status: Phase 1 is on master; Phase 2 is done on branch `noise-bounds`. Phase 2b (the
+expression built-ins) and Phase 3 remain.
+
+- **Bounds are CPU thunks, not WGSL expressions.** A bound never depends on the point, only on
+  props, so the CPU can always evaluate it. Each Displace packs its `L` and `M` into one
+  parameter, refreshed on every upload. That is the plan's folding, in every case, and changing a
+  value never recompiles.
+- **`varies`** marks a value that can change over space; a steady one has `L = 0`. A node without
+  rules is steady when it doesn't read the point (`readsPoint`) and no numeric input varies, and
+  unknown otherwise. So an Expression that doesn't read `p` already counts as constant.
+- **`exact`** carries a float the CPU knows, so Divide by a constant and the noise settings
+  use its value. It is computed in f32, as the GPU does, and only through the operations WGSL
+  rounds correctly: add, subtract, multiply, min and max.
+- **Displace:**
+  - A steady Amount gives `d + a` with no scaling. Before, Steepness 1 halved every step.
+  - A known `L` replaces Steepness, which now only matters when `L` is unknown, with a warning.
+- **`varyingInputs`** is a static list on each node, with `takesVarying(name)` as the test.
+  Expression takes every input, since its Distance scale covers the script.
+- **On the GPU:** the noise Displace scenes now measure 1.0000, where they measured 0.36 to 0.84
+  with Steepness set to the same `L`. Far from the surface the `d ± M` branch takes full steps.
+
+### Pressure test of the implementation
+
+A fresh agent tried to break the rules, the scopes, the Displace formula and the guards.
+
+- **Broke:** "exact" values were computed in f64, but the GPU computes them in f32.
+  - A Detail of 2.99999999, or `(0.7 + 0.1) · 10`, gave one octave fewer than the GPU runs. That
+    put the bound up to 7 times too low.
+  - A cancelling Subtract or a Power gave a Scale 2 to 6 times smaller than the GPU's.
+  - A divisor that cancels to 0 in f32 had a CPU value of 5e-8.
+  - **Fixed:** exact values are rounded to f32 at every step. Divide and Power no longer give
+    exact values. The Detail's upper bound is nudged up by 1e-6 before truncation. Tests cover
+    each case.
+- **Survived:**
+  - every Math, vector and coercion rule
+  - the `varies` logic, the generic fallback, and group boundaries and instances
+  - bounds relative to each scope's point under Transform, Repeat, Twist, Bend and `sdfAt`
+  - the Displace formula, its `select` and its continuity at `f = 0`
+  - the guards for NaN, Infinity and division by zero
+  - the monotonicity behind `octaveGain`, and the Warp and Cells formulas
+- **Noted:**
+  - A bound above f32's maximum becomes Infinity on the GPU. The march then stalls, which is
+    safe.
+  - Cells' Cell output jumps, so no Steepness is safe for it. The fallback warning still asks
+    for one.
+  - At very high frequencies, f32 noise turns into steps. That adds an error of about one f32
+    step to the slope, which is negligible.
+
 ## Pressure test (2026-11-26)
 
 A fresh agent read the draft and the code, and ran numeric experiments in node.

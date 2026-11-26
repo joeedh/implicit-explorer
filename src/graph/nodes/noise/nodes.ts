@@ -1,6 +1,7 @@
 import { EnumProperty, nodegraph } from "../../../pathux_core.js";
 import { GraphFamily } from "../../../core/document/families.js";
 import { AppNode, type NodeFamily } from "../../base.js";
+import type { Bound, BoundContext } from "../../codegen/bounds.js";
 import type { EmitContext, EmitOutputs } from "../../codegen/context.js";
 import { ScalarSocket, VectorSocket } from "../../sockets.js";
 import { NOISE_COST, NoiseStyle } from "./common.js";
@@ -10,6 +11,7 @@ import { latticeNoise, type LatticeKind } from "./lattice.js";
 import { cellsHelper } from "./cells.js";
 import { MAX_IMPULSES, sparseHelper } from "./sparse.js";
 import { erodedHelper, warpExpr } from "./warp.js";
+import { basisSlope, noiseBound, octaveGain } from "./bounds.js";
 import "./wavelet.js";
 
 /** Noise nodes that both graphs use. */
@@ -119,8 +121,19 @@ export class TexNoise extends NoiseNode {
     const mapped = noise.mapped || style !== NoiseStyle.FBM ? raw : `(0.5 + 0.5 * ${raw})`;
     return { value: ctx.temp(`clamp(${mapped}, 0.0, 1.0)`) };
   }
+
+  /** k · |Scale| · L₀ · Σaᵢfᵢ/A, with k = 0.5 for Smooth, whose output is 0.5 + 0.5 · raw. */
+  override bounds(ctx: BoundContext): Record<string, Bound> {
+    const kind = KIND_NAME[ctx.read("kind") as NoiseKind] ?? "gradient";
+    const k = ctx.read("style") === NoiseStyle.FBM ? 0.5 : 1;
+    const l0 = basisSlope(kind);
+    const value = noiseBound(ctx, ["scale", "detail", "roughness", "lacunarity"], ([s, d, r, l]) => k * l0 * s * octaveGain(d, r, l), ONE);
+    return { value };
+  }
 }
 nodegraph.registerNodeType(TexNoise);
+
+const ONE = () => 1;
 
 export enum CellsKind {
   F1,
@@ -176,6 +189,14 @@ export class TexCells extends NoiseNode {
     const d = kind === CellsKind.F2 ? `${c}.f2` : kind === CellsKind.F2_MINUS_F1 ? `(${c}.f2 - ${c}.f1)` : `${c}.f1`;
     return { distance: ctx.temp(`clamp(${d}, 0.0, 1.0)`), cell: `${c}.id` };
   }
+
+  /** F1 and F2 are distances, slope 1 in cell space; F2 − F1 is 2. Cell jumps at the edges. */
+  override bounds(ctx: BoundContext): Record<string, Bound> {
+    const k = ctx.read("kind") === CellsKind.F2_MINUS_F1 ? 2 : 1;
+    const distance = noiseBound(ctx, ["scale", "randomness"], ([s]) => k * s, ONE);
+    const cell = distance.varies ? { varies: true, M: ONE } : distance;
+    return { distance, cell };
+  }
 }
 nodegraph.registerNodeType(TexCells);
 
@@ -200,6 +221,15 @@ export class TexWarp extends NoiseNode {
     ctx.cost(3 * NOISE_COST);
     const v = ctx.temp(samplePoint(ctx));
     return { vector: ctx.temp(warpExpr(ctx, v, ctx.input("strength"), ctx.input("scale"), ctx.input("detail"))) };
+  }
+
+  /**
+   * V + Strength · N(V · Scale), where each of N's three channels is a gradient fBm recentred
+   * to slope |Scale| · L₀ · gain: so L_V · (1 + |Strength| · √3 · that).
+   */
+  override bounds(ctx: BoundContext): Record<string, Bound> {
+    const l0 = basisSlope("gradient");
+    return { vector: noiseBound(ctx, ["strength", "scale", "detail"], ([a, s, d]) => 1 + a * Math.sqrt(3) * s * l0 * octaveGain(d, 0.5, 2)) };
   }
 }
 nodegraph.registerNodeType(TexWarp);

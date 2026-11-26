@@ -14,6 +14,7 @@ import {
   ImpSphere,
   ImpTransform,
   ImpTwist,
+  TexNoise,
   ImpUnion,
   MathValue,
   ShdExpr,
@@ -70,8 +71,10 @@ describe("codegen", () => {
     expect(tracks(doc)).toBe(true);
     xf.props.scale.setValue([1, 1, 1] as never);
     expect(tracks(doc)).toBe(false);
-    for (const node of [new ImpTwist(), new ImpDisplace()]) {
-      add(g, node);
+    // a constant Amount moves the surface exactly, so the Displace gets a noise
+    const disp = add(g, new ImpDisplace());
+    link(g, add(g, new TexNoise()), "value", disp, "amount");
+    for (const node of [add(g, new ImpTwist()), disp]) {
       link(g, sphere, "shape", node, "shape");
       link(g, node, "shape", xf, "shape");
       expect(tracks(doc)).toBe(true);

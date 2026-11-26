@@ -1,5 +1,6 @@
 import { EnumProperty, FloatProperty, nodegraph } from "../../pathux_core.js";
 import { AppNode, type NodeFamily } from "../base.js";
+import { both, bound, constantBound, productSlope, UNKNOWN, type Bound, type BoundContext } from "../codegen/bounds.js";
 import type { DualContext, EmitContext, EmitOutputs } from "../codegen/context.js";
 import { ScalarSocket, VectorSocket } from "../sockets.js";
 
@@ -22,6 +23,9 @@ export class MathValue extends CommonNode {
   }
   override emit(ctx: EmitContext): EmitOutputs {
     return { value: ctx.param("value") };
+  }
+  override bounds(ctx: BoundContext): Record<string, Bound> {
+    return { value: constantBound(() => ctx.read("value")) };
   }
 }
 nodegraph.registerNodeType(MathValue);
@@ -61,6 +65,78 @@ const DUAL_MATH_OPS: Record<MathOpKind, string> = {
   [MathOpKind.MODULO]: "mod",
 };
 
+/** The WGSL divisor's size: MATH_OPS' guard turns a zero into 1e-30. */
+const divisor = (b: number) => (b === 0 ? 1e-30 : Math.abs(b));
+
+/**
+ * Each operation on known values exactly as the GPU computes it, in f32. Only the ones WGSL
+ * rounds correctly: its divide and pow are a few ULP off, which a later subtraction could blow up.
+ */
+const f = Math.fround;
+const EXACT_OPS: Partial<Record<MathOpKind, (a: number, b: number) => number>> = {
+  [MathOpKind.ADD]: (a, b) => f(f(a) + f(b)),
+  [MathOpKind.SUBTRACT]: (a, b) => f(f(a) - f(b)),
+  [MathOpKind.MULTIPLY]: (a, b) => f(f(a) * f(b)),
+  [MathOpKind.MIN]: (a, b) => Math.min(f(a), f(b)),
+  [MathOpKind.MAX]: (a, b) => Math.max(f(a), f(b)),
+};
+
+/** The magnitude bound of each operation, from the inputs' (plan 0009, Rules). */
+function mathMagnitude(op: MathOpKind, a: Bound, b: Bound): (() => number) | undefined {
+  const m = both(a.M, b.M);
+  switch (op) {
+    case MathOpKind.ADD:
+    case MathOpKind.SUBTRACT:
+      return m && (() => m[0]() + m[1]());
+    case MathOpKind.MULTIPLY:
+      return m && (() => m[0]() * m[1]());
+    case MathOpKind.DIVIDE: {
+      const am = a.M;
+      const be = b.exact;
+      return !b.varies && am !== undefined && be !== undefined ? () => am() / divisor(be()) : undefined;
+    }
+    case MathOpKind.MIN:
+    case MathOpKind.MAX:
+      return m && (() => Math.max(m[0](), m[1]()));
+    case MathOpKind.MODULO:
+      // floored, so the result lies between 0 and B
+      return b.M;
+  }
+  return undefined;
+}
+
+/** The slope bound of each operation, for inputs at least one of which varies. */
+function mathSlope(op: MathOpKind, a: Bound, b: Bound): (() => number) | undefined {
+  const l = both(a.L, b.L);
+  switch (op) {
+    case MathOpKind.ADD:
+    case MathOpKind.SUBTRACT:
+      return l && (() => l[0]() + l[1]());
+    case MathOpKind.MULTIPLY:
+      return productSlope(a, b);
+    case MathOpKind.DIVIDE: {
+      const al = a.L;
+      const be = b.exact;
+      return !b.varies && al !== undefined && be !== undefined ? () => al() / divisor(be()) : undefined;
+    }
+    case MathOpKind.MIN:
+    case MathOpKind.MAX:
+      return l && (() => Math.max(l[0](), l[1]()));
+  }
+  return undefined;
+}
+
+export function mathBound(op: MathOpKind, a: Bound, b: Bound): Bound {
+  const M = mathMagnitude(op, a, b);
+  if (!a.varies && !b.varies) {
+    const ex = both(a.exact, b.exact);
+    const fn = EXACT_OPS[op];
+    const exact = fn && ex && (() => fn(ex[0](), ex[1]()));
+    return { varies: false, L: () => 0, M: exact ? () => Math.abs(exact()) : M, exact };
+  }
+  return bound(mathSlope(op, a, b), M);
+}
+
 export class MathOp extends CommonNode {
   static override graphDef(): nodegraph.NodeDef {
     return {
@@ -92,6 +168,10 @@ export class MathOp extends CommonNode {
     const op = MATH_OPS[ctx.constant("op") as MathOpKind] ?? MATH_OPS[MathOpKind.ADD];
     return { value: ctx.temp(op(ctx.input("a"), ctx.input("b"))) };
   }
+  override bounds(ctx: BoundContext): Record<string, Bound> {
+    const op = ctx.read("op") as MathOpKind;
+    return { value: op in MATH_OPS ? mathBound(op, ctx.input("a"), ctx.input("b")) : UNKNOWN };
+  }
   override emitDual(ctx: DualContext): EmitOutputs {
     const op = DUAL_MATH_OPS[ctx.constant("op") as MathOpKind] ?? "add";
     return { value: ctx.temp(ctx.dual.call(op, 1, ctx.input("a"), ctx.input("b"))) };
@@ -115,6 +195,14 @@ export class VecCompose extends CommonNode {
   }
   override emit(ctx: EmitContext): EmitOutputs {
     return { vector: ctx.temp(`vec3f(${ctx.input("x")}, ${ctx.input("y")}, ${ctx.input("z")})`) };
+  }
+  override bounds(ctx: BoundContext): Record<string, Bound> {
+    const parts = ["x", "y", "z"].map((k) => ctx.input(k));
+    const norm = (get: (b: Bound) => (() => number) | undefined) => {
+      const fs = parts.map(get);
+      return fs.every((f) => f !== undefined) ? () => Math.hypot(...fs.map((f) => f!())) : undefined;
+    };
+    return { vector: { varies: parts.some((b) => b.varies), L: norm((b) => b.L), M: norm((b) => b.M) } };
   }
   override emitDual(ctx: DualContext): EmitOutputs {
     const parts = ["x", "y", "z"].map((k) => ctx.temp(ctx.input(k)));
@@ -140,6 +228,11 @@ export class VecSplit extends CommonNode {
   override emit(ctx: EmitContext): EmitOutputs {
     const v = ctx.temp(ctx.input("vector"));
     return { x: `${v}.x`, y: `${v}.y`, z: `${v}.z` };
+  }
+  override bounds(ctx: BoundContext): Record<string, Bound> {
+    const { varies, L, M } = ctx.input("vector");
+    const b: Bound = { varies, L, M };
+    return { x: b, y: b, z: b };
   }
   override emitDual(ctx: DualContext): EmitOutputs {
     const v = ctx.temp(ctx.input("vector"));

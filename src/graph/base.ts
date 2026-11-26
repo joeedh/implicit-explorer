@@ -1,6 +1,7 @@
 import { nodegraph, type StructReader } from "../pathux_core.js";
 import { GraphFamily } from "../core/document/families.js";
 import type { DualContext, EmitContext, EmitOutputs } from "./codegen/context.js";
+import type { Bound, BoundContext } from "./codegen/bounds.js";
 
 /** The family a node type belongs to; "both" types appear in either graph. */
 export type NodeFamily = GraphFamily | "both";
@@ -23,6 +24,12 @@ export class AppNode extends nodegraph.Node {
   /** Inputs whose gradient this node takes through EmitContext.gradient (plan 0008). */
   static gradientInputs: readonly string[] = [];
 
+  /**
+   * Numeric inputs a shape node can take changing from point to point and stay safe to march
+   * (plan 0009). Linking a changing value to any other input of a shape node warns.
+   */
+  static varyingInputs: readonly string[] = [];
+
   override loadSTRUCT(reader: StructReader<this>): void {
     super.loadSTRUCT(reader);
     this.refreshProps();
@@ -44,6 +51,20 @@ export class AppNode extends nodegraph.Node {
       fresh.setValue(saved.getValue());
       this._adoptProp(k, fresh);
     }
+  }
+
+  /** Whether input name may change from point to point; see varyingInputs. */
+  takesVarying(name: string): boolean {
+    return (this.constructor as typeof AppNode).varyingInputs.includes(name);
+  }
+
+  /**
+   * Slope and magnitude bounds of the outputs, from the inputs' (plan 0009). An output left out
+   * gets a generic one: steady when nothing feeding it changes over space, unknown otherwise.
+   */
+  bounds(ctx: BoundContext): Record<string, Bound> | undefined {
+    void ctx;
+    return undefined;
   }
 
   /** Called once per scope the node is evaluated in; returns WGSL for each output socket. */

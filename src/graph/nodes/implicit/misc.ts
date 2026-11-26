@@ -1,5 +1,6 @@
 import { FloatProperty, IntProperty, nodegraph } from "../../../pathux_core.js";
 import { GraphFamily } from "../../../core/document/families.js";
+import { bound, safeBound, type Bound } from "../../codegen/bounds.js";
 import type { EmitContext, EmitOutputs } from "../../codegen/context.js";
 import { ScalarSocket, SdfSocket, VectorSocket } from "../../sockets.js";
 import { ImplicitNode } from "./base.js";
@@ -60,8 +61,14 @@ export class ImpPosition extends ImplicitNode {
   override readsPoint(): boolean {
     return true;
   }
+  override bounds(): Record<string, Bound> {
+    return { position: bound(() => 1) };
+  }
 }
 nodegraph.registerNodeType(ImpPosition);
+
+/** Rounds a bound up past the f32 rounding of the values it was computed from. */
+const ROUND_UP = 1 + 1e-5;
 
 export class ImpDisplace extends ImplicitNode {
   static override graphDef(): nodegraph.NodeDef {
@@ -69,7 +76,7 @@ export class ImpDisplace extends ImplicitNode {
       typeName: "ImpDisplace",
       uiName: "Displace",
       description:
-        "Pushes a shape's surface in or out by an amount, usually computed by an Expression from Position. " +
+        "Pushes a shape's surface in or out by an amount, often a noise or an Expression of Position. " +
         "Positive amounts shrink the shape, negative ones grow it",
       inputs: {
         shape: new SdfSocket("in", { uiName: "Shape", description: "The shape to displace" }),
@@ -80,20 +87,43 @@ export class ImpDisplace extends ImplicitNode {
         steepness: new FloatProperty(1)
           .setUIName("Steepness")
           .setDescription(
-            "The most the amount changes per unit of distance. Too low a value makes holes and speckles; " +
-              "too high a value only slows rendering. An Expression's Lipschitz setting is a good value"
+            "Only used when the app can't work out how fast Amount changes, as for an Expression: then set it to the most " +
+              "Amount changes per unit of distance. Too low a value makes holes and speckles; too high a value only slows rendering"
           )
           .setRange(0, 1000)
           .noUnits(),
       },
     };
   }
+  static override varyingInputs = ["amount"];
+
+  /**
+   * With Amount's slope bound L known, f = d + a scaled by 1 + L is a safe distance; with its
+   * magnitude bound M too, d − M (outside) or d + M (inside) is one as well, so far from the
+   * surface the march takes full steps (plan 0009, Uses). Otherwise Steepness stands in for L.
+   */
   override emit(ctx: EmitContext): EmitOutputs {
     const h = ctx.input("shape");
-    const l = `(1.0 + max(${ctx.param("steepness")}, 0.0))`;
+    const b = ctx.bound("amount");
+    if (!b.varies) {
+      const amount = ctx.temp(ctx.input("amount"));
+      return { shape: ctx.temp(`SdfHit(${h}.d + ${amount}, ${h}.near + ${amount}, ${h}.mat, ${h}.plocal)`) };
+    }
+    const { L, M } = b;
+    if (L === undefined) {
+      ctx.warn("How fast Amount changes isn't known here, so Steepness is used; set it to the most Amount changes per unit");
+      const l = `(1.0 + max(${ctx.param("steepness")}, 0.0))`;
+      ctx.scalesDistance();
+      const amount = ctx.temp(ctx.input("amount"));
+      return { shape: ctx.temp(`SdfHit((${h}.d + ${amount}) / ${l}, ${h}.near + ${amount}, ${h}.mat, ${h}.plocal)`) };
+    }
     ctx.scalesDistance();
     const amount = ctx.temp(ctx.input("amount"));
-    return { shape: ctx.temp(`SdfHit((${h}.d + ${amount}) / ${l}, ${h}.near + ${amount}, ${h}.mat, ${h}.plocal)`) };
+    const k = ctx.packed(1, () => [safeBound(L() * ROUND_UP), M === undefined ? 0 : safeBound(M() * ROUND_UP), 0, 0]);
+    const f = ctx.temp(`${h}.d + ${amount}`);
+    const g = ctx.temp(`${f} / (1.0 + params[${k}].x)`);
+    const d = M === undefined ? g : `select(min(${g}, ${h}.d + params[${k}].y), max(${g}, ${h}.d - params[${k}].y), ${f} >= 0.0)`;
+    return { shape: ctx.temp(`SdfHit(${d}, ${h}.near + ${amount}, ${h}.mat, ${h}.plocal)`) };
   }
 }
 nodegraph.registerNodeType(ImpDisplace);
