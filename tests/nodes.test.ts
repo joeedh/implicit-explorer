@@ -2,7 +2,17 @@ import { describe, expect, it } from "vitest";
 import { nodegraph } from "../src/pathux_core.js";
 import type { Document } from "../src/core/document/document.js";
 import { compileDocument } from "../src/graph/codegen/index.js";
+import { BASIS_SLOPE } from "../src/graph/nodes/noise/lattice.js";
+import { WAVELET_GRADIENT_BOUND } from "../src/graph/nodes/noise/wavelet_bound.js";
+import { WAVELET_SCALE } from "../src/graph/nodes/noise/wavelet.js";
 import {
+  CellsKind,
+  ImpRockDetail,
+  NoiseKind,
+  NoiseStyle,
+  TexCells,
+  TexNoise,
+  TexWarp,
   ImpBend,
   ImpBox,
   ImpCapsule,
@@ -161,8 +171,72 @@ const LIP_CASES: Record<string, { box: number; limit: number; build: (g: nodegra
       link(g, e, "result", d, "amount");
       return d;
     },
+  },  rock_detail: { box: 2, limit: 1, build: (g) => wrap(g, C(ImpRockDetail), shape(g, C(ImpPlane))) },
+  rock_detail_fine: {
+    box: 2,
+    limit: 1,
+    build: (g) => {
+      const r = wrap(g, C(ImpRockDetail), shape(g, C(ImpSphere)));
+      for (const [k, v] of Object.entries({ scale: 1, octaves: 8, size: 1, band: 0.5, smoothness: 0.05 })) {
+        r.props[k].setValue(v as never);
+      }
+      return r;
+    },
   },
+  ...noiseDisplaceCases(),
 };
+
+/**
+ * Displace of a plane by each noise, with Steepness set to the bound plan 0009 derives, so the
+ * check confirms the bound: the result must stay 1-Lipschitz.
+ */
+function noiseDisplaceCases() {
+  const octaves = (l0: number, scale: number, k: number) => k * scale * l0 * (1 + 0.5 * 2) / 1.5;
+  const W = WAVELET_SCALE * WAVELET_GRADIENT_BOUND;
+  const cases: Record<string, { kind?: NoiseKind; style?: NoiseStyle; cells?: CellsKind; warp?: boolean; bound: number }> = {
+    noise_gradient: { kind: NoiseKind.GRADIENT, style: NoiseStyle.FBM, bound: octaves(BASIS_SLOPE.gradient, 2, 0.5) },
+    noise_value_ridged: { kind: NoiseKind.VALUE, style: NoiseStyle.RIDGED, bound: octaves(BASIS_SLOPE.value, 2, 1) },
+    noise_simplex_turb: { kind: NoiseKind.SIMPLEX, style: NoiseStyle.TURBULENCE, bound: octaves(BASIS_SLOPE.simplex, 2, 1) },
+    noise_wavelet: { kind: NoiseKind.WAVELET, style: NoiseStyle.FBM, bound: octaves(W, 2, 0.5) },
+    cells_f1: { cells: CellsKind.F1, bound: 2 },
+    cells_edges: { cells: CellsKind.F2_MINUS_F1, bound: 4 },
+    // a warp of strength 0.25 and scale 2 stretches by at most 1 + 0.25 · √3 · 2 · 7.42 · 4/3
+    noise_warped: {
+      kind: NoiseKind.GRADIENT,
+      style: NoiseStyle.FBM,
+      warp: true,
+      bound: octaves(BASIS_SLOPE.gradient, 2, 0.5) * (1 + 0.25 * Math.sqrt(3) * octaves(BASIS_SLOPE.gradient, 2, 1)),
+    },
+  };
+  const out: typeof LIP_CASES = {};
+  for (const [name, c] of Object.entries(cases)) {
+    out[`displace_${name}`] = {
+      box: 2,
+      limit: 1,
+      build: (g) => {
+        const d = wrap(g, C(ImpDisplace), shape(g, C(ImpPlane)));
+        let n: Node;
+        if (c.cells !== undefined) {
+          n = shape(g, C(TexCells), { scale: 2 });
+          n.props.kind.setValue(c.cells as never);
+          link(g, n, "distance", d, "amount");
+        } else {
+          n = shape(g, C(TexNoise), { scale: 2 });
+          n.props.kind.setValue(c.kind as never);
+          n.props.style.setValue(c.style as never);
+          link(g, n, "value", d, "amount");
+          if (c.warp) {
+            link(g, shape(g, C(TexWarp)), "vector", n, "vector");
+          }
+        }
+        d.props.steepness.setValue(c.bound as never);
+        return d;
+      },
+    };
+  }
+  return out;
+}
+
 
 describe("implicit nodes", () => {
   it("compiles every primitive", () => {
