@@ -1,7 +1,7 @@
 import { nodegraph } from "../../pathux_core.js";
 import { GraphFamily } from "../../core/document/families.js";
 import { AppNode, familyAllows } from "../base.js";
-import { coerceWgsl } from "../sockets.js";
+import { coerceWgsl, WGSL_TYPE, type WireType } from "../sockets.js";
 import type { EmitContext, EmitOutputs } from "./context.js";
 import { prelude } from "./prelude.js";
 import { readNodeProp } from "./readprop.js";
@@ -234,7 +234,7 @@ export class Compiler {
     return out;
   }
 
-  /** The function evaluating shape input `name` of a domain node at an arbitrary point. */
+  /** The function evaluating input `name` of a node at an arbitrary point. */
   private domainScope(node: Node, name: string): Scope | undefined {
     let byInput = this.domainScopes.get(node);
     if (byInput === undefined) {
@@ -247,7 +247,8 @@ export class Compiler {
     }
 
     const fname = this.fresh("s_");
-    const scope = new Scope(fname, `fn ${fname}(p: vec3f) -> SdfHit`, GraphFamily.IMPLICIT, "sdf");
+    const type = (node.inputs[name]?.type ?? "sdf") as WireType;
+    const scope = new Scope(fname, `fn ${fname}(p: vec3f) -> ${WGSL_TYPE[type]}`, GraphFamily.IMPLICIT, type);
     byInput.set(name, scope);
     this.building.add(scope);
     scope.result = this.input(node, name, scope);
@@ -288,6 +289,16 @@ export class Compiler {
           line(`let ${name} = ${callee.name}(${point});`);
         }
         return name;
+      },
+      inputFunction: (input) => {
+        if (scope.family !== GraphFamily.IMPLICIT) {
+          return undefined;
+        }
+        const callee = this.domainScope(node, input);
+        if (callee !== undefined) {
+          scope.calls.push(callee);
+        }
+        return callee?.name;
       },
       uniqueName: (hint) => this.fresh(hint),
       line,

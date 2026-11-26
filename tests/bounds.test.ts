@@ -96,7 +96,11 @@ describe("bounds", () => {
     const [L, M] = tracked(doc)!;
     expect(L).toBeCloseTo(0.5 * 3 * basisSlope("gradient") * (4 / 3) * ROUND, 4);
     expect(M).toBeCloseTo(ROUND, 6);
-    expect(compileDocument(doc).wgsl).toMatch(/select\(min\(t\d+, t\d+\.d \+ params\[\d+\]\.y\), max\(/);
+    // the amount is evaluated only within M·(2 + L)/L of the surface
+    const scene = compileDocument(doc);
+    const slot = scene.slots.find((s) => s.node instanceof ImpDisplace && s.pack !== undefined)!;
+    expect(slot.pack!()[2]).toBeCloseTo(((M * (2 + L)) / L) * ROUND, 4);
+    expect(scene.wgsl).toMatch(/if \(abs\(t\d+\.d\) < params\[\d+\]\.z\) \{\s+let da\d+ = s_\d+\(p\);/);
   });
 
   it("matches the CPU tool's octave bound for every kind, style and setting", () => {

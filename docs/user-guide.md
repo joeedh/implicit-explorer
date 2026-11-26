@@ -25,6 +25,9 @@ A good way to start is File > Samples. Each sample shows one part of the app:
 | Materials | metals, noise and mixed surfaces |
 | Room | path traced light from a glowing ceiling |
 | Groups | one group, used three times with different settings |
+| Terrain | hills from ridged and smooth noise |
+| Rocks | Rock Detail on boulders, and cracked mud from Cells |
+| Noise patterns | Gabor, spot, eroded, cell, wavelet and warped noise in materials |
 
 ## Files
 
@@ -125,6 +128,9 @@ reports much less makes it take many small steps.
 - `asin` and `acos` have a rate only while their argument stays inside -1..1 by a margin, and
   `smoothstep` only with constant, different edges. A product such as `sin(p.x) * sin(p.y)` counts
   each side's rate in full, which gives 2, where the true rate is about 1.41.
+- Noise in the shape graph runs at every step of every ray, so a scene with it renders several
+  times slower than one without. A lower Scale, less Detail and a smaller amount all help. Noise
+  in a material costs little.
 - Keep large constants away from a changing value, as in `p.x + 100000.0`. The GPU's numbers have
   about 7 digits, so the result moves in small steps instead of smoothly, and the steps can show as
   speckles that no rate accounts for.

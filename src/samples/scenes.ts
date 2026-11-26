@@ -36,6 +36,7 @@ import {
   VecCompose,
 } from "../graph/nodes/index.js";
 import { SAMPLES } from "./list.js";
+import { NOISE_BUILDERS } from "./noise_scenes.js";
 import { add, addMaterial, emptyDocument, feed, finish, layout } from "./builder.js";
 import { ScalarSocket, SdfSocket } from "../graph/sockets.js";
 
@@ -322,7 +323,7 @@ function groups(): Document {
   return output(doc, add(g, new ImpTransform(), { shape: planted, rotate: FACE_CAMERA }));
 }
 
-const BUILDERS: Record<string, () => Document> = { blend, tower, colonnade, gyroid, materials, room, groups };
+const BUILDERS: Record<string, () => Document> = { blend, tower, colonnade, gyroid, materials, room, groups, ...NOISE_BUILDERS };
 
 /** Builds one sample's document. */
 export async function buildSample(name: string): Promise<Document> {

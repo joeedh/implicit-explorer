@@ -44,8 +44,14 @@ fn sdf_rock(d0: f32, p: vec3f, scale: f32, octaves: f32, size: f32, band: f32, s
   var s = 1.0 / sc;
   var q = clamp(p * sc, vec3f(-1e9), vec3f(1e9));
   for (var i = 0u; i < n_oct; i++) {
-    let n = s * rock_base(q, sz);
-    let clipped = -rock_smin(-n, -(d - bw * s), sm * s);
+    let e = d - bw * s;
+    // rock_base is at most √3/2, the farthest a point is from a grid vertex. When e clears it by
+    // the blend width, the clip gives e exactly, so far from the shape the lumps are skipped.
+    var clipped = e;
+    if (e - 0.8661 * s < max(sm * s, 1e-6)) {
+      let n = s * rock_base(q, sz);
+      clipped = -rock_smin(-n, -e, sm * s);
+    }
     d = rock_smin(clipped, d, sm * s);
     q = ROCK_M * q;
     s *= 0.5;

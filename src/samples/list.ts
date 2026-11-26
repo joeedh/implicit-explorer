@@ -14,4 +14,7 @@ export const SAMPLES: readonly Sample[] = [
   { name: "materials", title: "Materials", description: "Metals, noise and mixed surfaces" },
   { name: "room", title: "Room", description: "Path traced light from a glowing ceiling" },
   { name: "groups", title: "Groups", description: "One group, used three times with different settings" },
+  { name: "terrain", title: "Terrain", description: "Hills from ridged and smooth noise" },
+  { name: "rocks", title: "Rocks", description: "Rock Detail on boulders, and cracked mud from Cells" },
+  { name: "patterns", title: "Noise patterns", description: "Gabor, spot, eroded, cell, wavelet and warped noise in materials" },
 ];

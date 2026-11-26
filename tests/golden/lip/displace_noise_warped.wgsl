@@ -1,4 +1,4 @@
-// lip: {"box":2,"limit":1,"params":[0,1,0,0,0,0,0,0,2,0,0,0,0.5,0,0,0,2,0,0,0,0.25,0,0,0,2,0,0,0,2,0,0,0,2,0,0,0,94.90112,1.00001,0,0,0.8,0.8,0.8,0,0.5,0,0,0,0,0,0,0,0.5,0,0,0,0,0,0,0,1,0,0,0]}
+// lip: {"box":2,"limit":1,"params":[0,1,0,0,0,0,0,0,2,0,0,0,0.5,0,0,0,2,0,0,0,0.25,0,0,0,2,0,0,0,2,0,0,0,2,0,0,0,94.90112,1.00001,1.021095,0,0.8,0.8,0.8,0,0.5,0,0,0,0,0,0,0,0.5,0,0,0,0,0,0,0,1,0,0,0]}
 struct SdfHit {
   d: f32,
   // d before nodes scaled it down to keep it safe to march. Ambient occlusion needs it,
@@ -197,24 +197,34 @@ fn noise_gradient(p0: vec3f, detail: f32, roughness: f32, lacunarity: f32) -> f3
   }
   return 0.5 + 0.5 * 1.6 * sum / total;
 }
+fn s_4(p: vec3f) -> f32 {
+  let t5 = p;
+  let t6 = (t5 + params[5].x * vec3f((2.0 * noise_gradient(t5 * params[6].x + vec3f(0.0), params[7].x, 0.5, 2.0) - 1.0), (2.0 * noise_gradient(t5 * params[6].x + vec3f(57.31, 11.97, 83.13), params[7].x, 0.5, 2.0) - 1.0), (2.0 * noise_gradient(t5 * params[6].x + vec3f(29.71, 91.37, 7.53), params[7].x, 0.5, 2.0) - 1.0)));
+  let t7 = clamp(noise_gradient(t6 * params[8].x, params[2].x, params[3].x, params[4].x), 0.0, 1.0);
+  return t7;
+}
+
 fn sdf_root(p: vec3f) -> SdfHit {
   let t0 = params[0].xyz;
   let t1 = length(t0);
   let t2 = select(vec3f(0.0, 1.0, 0.0), t0 / max(t1, 1e-30), t1 > 1e-6);
   let t3 = sdf_hit(dot(p, t2) - params[1].x, p);
-  let t4 = p;
-  let t5 = (t4 + params[5].x * vec3f((2.0 * noise_gradient(t4 * params[6].x + vec3f(0.0), params[7].x, 0.5, 2.0) - 1.0), (2.0 * noise_gradient(t4 * params[6].x + vec3f(57.31, 11.97, 83.13), params[7].x, 0.5, 2.0) - 1.0), (2.0 * noise_gradient(t4 * params[6].x + vec3f(29.71, 91.37, 7.53), params[7].x, 0.5, 2.0) - 1.0)));
-  let t6 = clamp(noise_gradient(t5 * params[8].x, params[2].x, params[3].x, params[4].x), 0.0, 1.0);
-  let t7 = t6;
-  let t8 = t3.d + t7;
-  let t9 = t8 / (1.0 + params[9].x);
-  let t10 = SdfHit(select(min(t9, t3.d + params[9].y), max(t9, t3.d - params[9].y), t8 >= 0.0), t3.near + t7, t3.mat, t3.plocal);
-  return t10;
+  var dd8 = select(t3.d + params[9].y, t3.d - params[9].y, t3.d >= 0.0);
+  var dn9 = select(t3.near + params[9].y, t3.near - params[9].y, t3.d >= 0.0);
+  if (abs(t3.d) < params[9].z) {
+    let da10 = s_4(p);
+    let df11 = t3.d + da10;
+    let dg12 = df11 / (1.0 + params[9].x);
+    dd8 = select(min(dg12, t3.d + params[9].y), max(dg12, t3.d - params[9].y), df11 >= 0.0);
+    dn9 = t3.near + da10;
+  }
+  let t13 = SdfHit(dd8, dn9, t3.mat, t3.plocal);
+  return t13;
 }
 
 fn material_1(si: ShadeInput) -> Surface {
-  let t11 = Surface(clamp(params[10].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[11].x, 0.0, 1.0), clamp(params[12].x, 0.0, 1.0), max(params[14].xyz, vec3f(0.0)) * max(params[15].x, 0.0), clamp(params[13].x, 0.0, 1.0));
-  return t11;
+  let t14 = Surface(clamp(params[10].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[11].x, 0.0, 1.0), clamp(params[12].x, 0.0, 1.0), max(params[14].xyz, vec3f(0.0)) * max(params[15].x, 0.0), clamp(params[13].x, 0.0, 1.0));
+  return t14;
 }
 
 fn eval_material(id: u32, si: ShadeInput) -> Surface {

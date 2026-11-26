@@ -145,7 +145,7 @@ describe("wavelet noise", () => {
       link(g, disp, "shape", add(g, new ImpOutput()), "shape");
       const scene = compileDocument(doc);
       expect(errors(scene), `style ${style}`).toEqual([]);
-      expect(scene.wgsl).toMatch(/fn sdf_root[^]*noise_wavelet_/);
+      expect(scene.wgsl).toMatch(/fn (sdf_root|s_\d+)\(p: vec3f\)[^]*noise_wavelet_/);
     }
   });
 

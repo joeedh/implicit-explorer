@@ -1,4 +1,4 @@
-// lip: {"box":2,"limit":1,"params":[0,1,0,0,0,0,0,0,2,0,0,0,1,0,0,0,2.00002,1.00001,0,0,0.8,0.8,0.8,0,0.5,0,0,0,0,0,0,0,0.5,0,0,0,0,0,0,0,1,0,0,0]}
+// lip: {"box":2,"limit":1,"params":[0,1,0,0,0,0,0,0,2,0,0,0,1,0,0,0,2.00002,1.00001,2.00003,0,0.8,0.8,0.8,0,0.5,0,0,0,0,0,0,0,0.5,0,0,0,0,0,0,0,1,0,0,0]}
 struct SdfHit {
   d: f32,
   // d before nodes scaled it down to keep it safe to march. Ambient occlusion needs it,
@@ -209,23 +209,33 @@ struct NoiseSample {
   v: f32,
   g: vec3f,
 }
+fn s_4(p: vec3f) -> f32 {
+  let t5 = noise_cells(p * params[2].x, params[3].x);
+  let t6 = clamp(t5.f1, 0.0, 1.0);
+  return t6;
+}
+
 fn sdf_root(p: vec3f) -> SdfHit {
   let t0 = params[0].xyz;
   let t1 = length(t0);
   let t2 = select(vec3f(0.0, 1.0, 0.0), t0 / max(t1, 1e-30), t1 > 1e-6);
   let t3 = sdf_hit(dot(p, t2) - params[1].x, p);
-  let t4 = noise_cells(p * params[2].x, params[3].x);
-  let t5 = clamp(t4.f1, 0.0, 1.0);
-  let t6 = t5;
-  let t7 = t3.d + t6;
-  let t8 = t7 / (1.0 + params[4].x);
-  let t9 = SdfHit(select(min(t8, t3.d + params[4].y), max(t8, t3.d - params[4].y), t7 >= 0.0), t3.near + t6, t3.mat, t3.plocal);
-  return t9;
+  var dd7 = select(t3.d + params[4].y, t3.d - params[4].y, t3.d >= 0.0);
+  var dn8 = select(t3.near + params[4].y, t3.near - params[4].y, t3.d >= 0.0);
+  if (abs(t3.d) < params[4].z) {
+    let da9 = s_4(p);
+    let df10 = t3.d + da9;
+    let dg11 = df10 / (1.0 + params[4].x);
+    dd7 = select(min(dg11, t3.d + params[4].y), max(dg11, t3.d - params[4].y), df10 >= 0.0);
+    dn8 = t3.near + da9;
+  }
+  let t12 = SdfHit(dd7, dn8, t3.mat, t3.plocal);
+  return t12;
 }
 
 fn material_1(si: ShadeInput) -> Surface {
-  let t10 = Surface(clamp(params[5].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[6].x, 0.0, 1.0), clamp(params[7].x, 0.0, 1.0), max(params[9].xyz, vec3f(0.0)) * max(params[10].x, 0.0), clamp(params[8].x, 0.0, 1.0));
-  return t10;
+  let t13 = Surface(clamp(params[5].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[6].x, 0.0, 1.0), clamp(params[7].x, 0.0, 1.0), max(params[9].xyz, vec3f(0.0)) * max(params[10].x, 0.0), clamp(params[8].x, 0.0, 1.0));
+  return t13;
 }
 
 fn eval_material(id: u32, si: ShadeInput) -> Surface {

@@ -74,8 +74,9 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
   that's refreshed on every upload.
   - A node gives rules with `bounds(ctx)`; one without them gets "steady" when nothing feeding it
     changes over space (`readsPoint` and the inputs), and "unknown" otherwise.
-  - Displace divides by `1 + L` near the surface, and uses `d ± M` far from it. With `L` unknown it
-    falls back to Steepness and warns.
+  - Displace divides by `1 + L` near the surface, and uses `d ± M` far from it, where it doesn't
+    evaluate the Amount at all: the Amount is in a function of its own
+    (`EmitContext.inputFunction`). With `L` unknown it falls back to Steepness and warns.
   - A shape node warns about a changing value on an input outside its `varyingInputs`.
   - `expr/bounds.ts` does the same for an Expression's script, rule by rule over the checked
     program. Vectors use the Euclidean norm, and a component-wise function with derivative at most
@@ -161,5 +162,6 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
 | `node tools/noise_bounds.mjs` | the noises' slope bounds, and that nothing jumps (CPU, no app needed) |
 | `node tools/path_check.mjs` | the path tracer, reflection model and denoiser |
 | `node tools/smoke_samples.mjs` | every sample renders in both modes |
+| `node tools/time_samples.mjs` | each sample's codegen, pipeline build and GPU time |
 
 The `tools/` checks need the app running.

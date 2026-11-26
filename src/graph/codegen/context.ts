@@ -59,6 +59,13 @@ export interface EmitContext {
    */
   sdfAt(input: string, point: string): string;
 
+  /**
+   * The name of a WGSL function `(p: vec3f) -> T` that evaluates input `name` at any point, for
+   * a node that needs it only on some paths. Its subtree is emitted there once. Undefined
+   * outside the implicit graph, or in a cycle.
+   */
+  inputFunction(name: string): string | undefined;
+
   /** Assigns a unique WGSL name for this emission, for lets the node writes itself. */
   uniqueName(hint: string): string;
 

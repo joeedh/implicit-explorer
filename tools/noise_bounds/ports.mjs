@@ -210,7 +210,7 @@ export function rockBase(p, size) {
 }
 
 /** sdf_rock, as rock.ts writes it. */
-export function sdfRock(d0, p, scale, octaves, size, band, smoothness) {
+export function sdfRock(d0, p, scale, octaves, size, band, smoothness, skip = true) {
   const nOct = Math.trunc(clamp(octaves, 1, 8));
   const sc = clamp(scale, 1e-3, 1e4);
   const sz = clamp(size, 0, 1);
@@ -221,8 +221,9 @@ export function sdfRock(d0, p, scale, octaves, size, band, smoothness) {
   let q = clampQ(p.map((v) => v * sc));
   const M = ROCK_COLS;
   for (let i = 0; i < nOct; i++) {
-    const n = s * rockBase(q, sz);
-    const clipped = -rockSmin(-n, -(d - bw * s), sm * s);
+    const e = d - bw * s;
+    // rock.ts skips the lumps where they can't reach; skip = false checks that changes nothing
+    const clipped = skip && e - 0.8661 * s >= Math.max(sm * s, 1e-6) ? e : -rockSmin(-s * rockBase(q, sz), -e, sm * s);
     d = rockSmin(clipped, d, sm * s);
     q = [0, 1, 2].map((r) => M[0][r] * q[0] + M[1][r] * q[1] + M[2][r] * q[2]);
     s *= 0.5;

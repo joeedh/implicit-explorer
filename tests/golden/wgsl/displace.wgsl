@@ -150,19 +150,29 @@ fn xm_smoothstep4(e0: vec4f, e1: vec4f, x: vec4f) -> vec4f {
 }
 fn xm_normalize4(v: vec4f) -> vec4f { return v * inverseSqrt(max(dot(v, v), 1e-30)); }
 
+fn s_1(p: vec3f) -> f32 {
+  let t3 = (xm_rt(0.1) * sin((p.x * xm_rt(4.0))));
+  return t3;
+}
+
 fn sdf_root(p: vec3f) -> SdfHit {
   let t0 = sdf_hit(length(p) - params[0].x, p);
-  let t2 = (xm_rt(0.1) * sin((p.x * xm_rt(4.0))));
-  let t3 = t2;
-  let t4 = t0.d + t3;
-  let t5 = t4 / (1.0 + params[1].x);
-  let t6 = SdfHit(select(min(t5, t0.d + params[1].y), max(t5, t0.d - params[1].y), t4 >= 0.0), t0.near + t3, t0.mat, t0.plocal);
-  return t6;
+  var dd4 = select(t0.d + params[1].y, t0.d - params[1].y, t0.d >= 0.0);
+  var dn5 = select(t0.near + params[1].y, t0.near - params[1].y, t0.d >= 0.0);
+  if (abs(t0.d) < params[1].z) {
+    let da6 = s_1(p);
+    let df7 = t0.d + da6;
+    let dg8 = df7 / (1.0 + params[1].x);
+    dd4 = select(min(dg8, t0.d + params[1].y), max(dg8, t0.d - params[1].y), df7 >= 0.0);
+    dn5 = t0.near + da6;
+  }
+  let t9 = SdfHit(dd4, dn5, t0.mat, t0.plocal);
+  return t9;
 }
 
 fn material_1(si: ShadeInput) -> Surface {
-  let t7 = Surface(clamp(params[2].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[3].x, 0.0, 1.0), clamp(params[4].x, 0.0, 1.0), max(params[6].xyz, vec3f(0.0)) * max(params[7].x, 0.0), clamp(params[5].x, 0.0, 1.0));
-  return t7;
+  let t10 = Surface(clamp(params[2].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[3].x, 0.0, 1.0), clamp(params[4].x, 0.0, 1.0), max(params[6].xyz, vec3f(0.0)) * max(params[7].x, 0.0), clamp(params[5].x, 0.0, 1.0));
+  return t10;
 }
 
 fn eval_material(id: u32, si: ShadeInput) -> Surface {

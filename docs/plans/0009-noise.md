@@ -279,8 +279,7 @@ integer, which makes the noise jump. Otherwise `L` is unknown.
 
 ## Phase 2 as built (2026-11-26)
 
-Status: Phases 1 and 2 are on master; Phase 2b is done on branch `expr-bounds`. Phase 3
-remains.
+Status: done. Phases 1, 2 and 2b are on master; Phase 3 is on branch `noise-samples`.
 
 - **Bounds are CPU thunks, not WGSL expressions.** A bound never depends on the point, only on
   props, so the CPU can always evaluate it. Each Displace packs its `L` and `M` into one
@@ -333,6 +332,40 @@ Its pressure test, by a fresh agent with a CPU port of the WGSL and 40k point pa
 - **Survived:** every other rule, the `varies` logic, swizzles, splats, constructors, `mix` in
   each form, `clamp` with `lo > hi`, `select` with a bvec, lets, and the √3 splat of a float
   result.
+
+### Phase 3: samples and timings
+
+- **Samples** (`src/samples/noise_scenes.ts`):
+  - **Terrain:** ridged simplex and smooth value noise, through an Expression into Displace.
+  - **Rocks:** Rock Detail on boulders, and Cells' edges cracking a muddy ground.
+  - **Noise patterns:** Gabor, spot, eroded, cell, wavelet and warped noise, in materials.
+- **Timings:** `tools/time_samples.mjs` gives codegen, pipeline builds, and the renderer's GPU
+  cost estimate per sample per megapixel. The GPU numbers drift by about 3 times between runs
+  on this machine, so compare samples within one run. One run, before and after the two
+  speedups below:
+
+  | Sample | Preview ms/Mpx, before | after | Preview to the end, before | after |
+  |---|---|---|---|---|
+  | Blend (for scale) | 16 | 45 | 0.8 s | 0.6 s |
+  | Terrain | 365 (23× Blend) | 403 (9×) | 5.9 s | 2.1 s |
+  | Rocks | 598 (37×) | 383 (8×) | 10.4 s | 1.7 s |
+  | Noise patterns | 19 | 56 (1.2×) | 0.6 s | 0.6 s |
+
+  - Codegen stays under 2 ms for every sample.
+  - A fresh pipeline build takes 250 to 650 ms for the noise samples, against about 100 to
+    300 ms for the others. The app's disk cache hides that on a second open.
+  - Noise in materials costs little: it runs once per shaded point.
+  - Noise in the shape graph runs on every march step, so it costs about 8 times as much,
+    even after the speedups.
+- **Speedups.** Both leave the field exactly as it was.
+  - **Rock Detail skips its lumps far from the shape.** When `d − band·s − 0.8661·s` clears
+    the blend width, the clip gives `d − band·s` exactly. A CPU check of a million points
+    found no difference.
+  - **Displace evaluates its Amount only within `M·(2 + L)/L` of the surface.** Beyond that,
+    `d ∓ M` is the result whatever the Amount is. The Amount goes in a function of its own
+    (`EmitContext.inputFunction`), which the far branch never calls.
+- **The Terrain sample was tuned too.** Squaring the ridged noise doubled its slope bound, so
+  it uses the noise directly, at a lower scale.
 
 ### Pressure test of the implementation
 

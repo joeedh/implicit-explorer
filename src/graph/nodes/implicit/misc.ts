@@ -118,12 +118,41 @@ export class ImpDisplace extends ImplicitNode {
       return { shape: ctx.temp(`SdfHit((${h}.d + ${amount}) / ${l}, ${h}.near + ${amount}, ${h}.mat, ${h}.plocal)`) };
     }
     ctx.scalesDistance();
+    const fn = M !== undefined ? ctx.inputFunction("amount") : undefined;
+    if (fn !== undefined) {
+      return { shape: this.lazy(ctx, h, fn, L, M!) };
+    }
     const amount = ctx.temp(ctx.input("amount"));
     const k = ctx.packed(1, () => [safeBound(L() * ROUND_UP), M === undefined ? 0 : safeBound(M() * ROUND_UP), 0, 0]);
     const f = ctx.temp(`${h}.d + ${amount}`);
     const g = ctx.temp(`${f} / (1.0 + params[${k}].x)`);
     const d = M === undefined ? g : `select(min(${g}, ${h}.d + params[${k}].y), max(${g}, ${h}.d - params[${k}].y), ${f} >= 0.0)`;
     return { shape: ctx.temp(`SdfHit(${d}, ${h}.near + ${amount}, ${h}.mat, ${h}.plocal)`) };
+  }
+
+  /**
+   * With L and M known, |d| ≥ M·(2 + L)/L makes d ∓ M the answer whatever the amount is: the
+   * scaled branch can't reach past it. So the amount, in a function of its own, is evaluated
+   * only nearer than that, and the field is the same as evaluating it everywhere.
+   */
+  private lazy(ctx: EmitContext, h: string, fn: string, L: () => number, M: () => number): string {
+    const k = ctx.packed(1, () => {
+      const l = safeBound(L() * ROUND_UP);
+      const m = safeBound(M() * ROUND_UP);
+      return [l, m, l > 0 ? safeBound(((m * (2 + l)) / l) * ROUND_UP) : 1e30, 0];
+    });
+    const P = `params[${k}]`;
+    const [d, near, a, f, g] = ["dd", "dn", "da", "df", "dg"].map((n) => ctx.uniqueName(n));
+    ctx.line(`var ${d} = select(${h}.d + ${P}.y, ${h}.d - ${P}.y, ${h}.d >= 0.0);`);
+    ctx.line(`var ${near} = select(${h}.near + ${P}.y, ${h}.near - ${P}.y, ${h}.d >= 0.0);`);
+    ctx.line(`if (abs(${h}.d) < ${P}.z) {`);
+    ctx.line(`  let ${a} = ${fn}(${ctx.p});`);
+    ctx.line(`  let ${f} = ${h}.d + ${a};`);
+    ctx.line(`  let ${g} = ${f} / (1.0 + ${P}.x);`);
+    ctx.line(`  ${d} = select(min(${g}, ${h}.d + ${P}.y), max(${g}, ${h}.d - ${P}.y), ${f} >= 0.0);`);
+    ctx.line(`  ${near} = ${h}.near + ${a};`);
+    ctx.line("}");
+    return ctx.temp(`SdfHit(${d}, ${near}, ${h}.mat, ${h}.plocal)`);
   }
 }
 nodegraph.registerNodeType(ImpDisplace);
