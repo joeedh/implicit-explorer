@@ -113,9 +113,9 @@ They live in `src/graph/nodes/noise/`, one file per family of kinds, each holdin
   the four corners can sit at `r² ≈ 0.5004`, inside the kernel, so leaving it out makes a jump.
   Unit gradients from the 12 cube edge directions.
 - **Worley (Cells):** F1, F2 and F2 − F1 over the 3×3×3 neighbouring cells. Each feature point
-  stays within `0.5 ± j` of its cell's centre, with `j ≤ 0.3`. At 0.35 and above, an adversarial
-  search found an F2 that the 27 cells get wrong, and at full jitter F1 is wrong too. The
-  Randomness setting maps 0..1 to `j` = 0..0.3. The cell value output (a random number per
+  stays within `0.5 ± j` of its cell's centre, with `j ≤ 0.24`. Above 0.25 the search misses
+  both F1 and F2 near a cell corner (found by `noise_bounds.mjs`; see Results). The Randomness
+  setting maps 0..1 to `j` = 0..0.24. The cell value output (a random number per
   cell) is discontinuous: its `L` is unknown.
 - **Wavelet:** Cook and DeRose's band-limited noise, a 32³ tile evaluated with a quadratic
   B-spline. The tile is a storage buffer.

@@ -1,7 +1,10 @@
 import { hashHelper, sampleHelper, type HelperHost } from "./common.js";
 
-/** The most a feature point moves from its cell's centre. Above 0.3 the 27-cell search can miss F2 (plan 0009). */
-export const CELLS_MAX_JITTER = "0.3";
+/**
+ * The most a feature point moves from its cell's centre. Above 0.25 the 27-cell search can miss
+ * both F1 and F2; tools/noise_bounds.mjs proves 0.24 exact (plan 0009).
+ */
+export const CELLS_MAX_JITTER = "0.24";
 
 /*
  * Worley noise over the 3×3×3 cells around the point. F1 and F2 are the distances to the

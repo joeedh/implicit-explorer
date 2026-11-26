@@ -125,7 +125,13 @@ fn nb_simplex_frame(q: vec3f, s: ptr<function, vec3f>, i1: ptr<function, vec3f>,
 }`;
 
 /** The simplex noise's scale to about -1..1. Set with tools/noise_bounds.mjs. */
-export const SIMPLEX_SCALE = "52.0";
+export const SIMPLEX_SCALE = "78.3";
+
+/**
+ * Each basis's slope bound in noise space, scale included: the worst case over every hash
+ * outcome, from tools/noise_bounds.mjs. The real hash reaches 3.84 of gradient's 7.42.
+ */
+export const BASIS_SLOPE = { gradient: 7.42, value: 3.762, simplex: 7.12 } as const;
 
 const simplexBasis: LatticeBasis = {
   wgsl: `
