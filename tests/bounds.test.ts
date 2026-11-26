@@ -173,7 +173,7 @@ describe("bounds", () => {
     const { doc } = displaced((g) => {
       const e = add(g, new ImpExpr());
       e.applySpec([], "float");
-      e.props.script.setValue("sin(p.x)");
+      e.props.script.setValue("tan(p.x)");
       return [e, "result"];
     });
     expect(tracked(doc)).toBeUndefined();
@@ -223,11 +223,65 @@ describe("bounds follow the GPU's f32 arithmetic", () => {
     expect(L((g, n) => n.inputs.detail.defaultProp.setValue(2.99999999 as never)) / three).toBeGreaterThanOrEqual(1);
     const eight = L((g, n) => n.inputs.detail.defaultProp.setValue(8 as never));
     expect(L((g, n) => link(g, math(g, MathOpKind.MULTIPLY, [math(g, MathOpKind.ADD, 0.7, 0.1), "value"], 10), "value", n, "detail")) / eight).toBeGreaterThanOrEqual(1);
-    // 1.0000000597 - 1 is 2^-23 in f32, not 5.97e-8
+    // 1.0000000597 - 1 is 2^-23 in f32, not 5.97e-8; the bound also covers a fused GPU
     const scale = L((g, n) => link(g, math(g, MathOpKind.MULTIPLY, [math(g, MathOpKind.SUBTRACT, 1.0000000597, 1), "value"], 1e7), "value", n, "scale"));
-    expect(scale / L((g, n) => n.inputs.scale.defaultProp.setValue(Math.fround(Math.fround(1.0000000597) - 1) * 1e7 as never))).toBeCloseTo(1, 4);
+    expect(scale / L((g, n) => n.inputs.scale.defaultProp.setValue(Math.fround(Math.fround(1.0000000597) - 1) * 1e7 as never))).toBeGreaterThanOrEqual(1);
     // a divisor that cancels to 0 in f32 is the WGSL's 1e-30
     const { doc } = displaced((g) => [math(g, MathOpKind.DIVIDE, [noise(g), "value"], [math(g, MathOpKind.SUBTRACT, 1.00000005, 1), "value"]), "value"]);
-    expect(tracked(doc)![0]).toBeGreaterThan(1e30);
+    expect(tracked(doc)![0]).toBeGreaterThanOrEqual(1e30);
+  });
+});
+
+describe("expression bounds", () => {
+  /** [L, M] of a float Expression of p linked to a Displace; undefined when it falls back. */
+  const expr = (script: string) =>
+    tracked(
+      displaced((g) => {
+        const e = add(g, new ImpExpr());
+        e.applySpec([], "float");
+        e.props.script.setValue(script);
+        return [e, "result"];
+      }).doc
+    )?.map((v) => v / ROUND);
+
+  it("follows the built-ins", () => {
+    const cases: [string, number | undefined, number][] = [
+      // script, L, M (0 when unknown)
+      ["0.1 * sin(p.x * 4.0)", 0.4, 0.1],
+      ["length(p) - 1.0", 1, 0],
+      ["sin(p.x) * sin(p.y)", 2, 1],
+      ["smoothstep(0.0, 2.0, p.y)", 0.75, 1],
+      ["let q = p.xx; length(q)", Math.SQRT2, 0],
+      ["clamp(p.x, -1.0, 1.0) * 0.5", 0.5, 0.5],
+      ["dot(p, vec3(1.0, 2.0, 2.0)) / 3.0", 1, 0],
+      ["exp(0.5 * sin(p.x))", 0.5 * Math.exp(0.5), Math.exp(0.5)],
+      ["min(p.x, 2.0 * p.y)", 2, 0],
+      ["mix(sin(p.x), 3.0, 0.25)", 0.75, 1.5],
+      ["select(p.x, 2.0 * p.x, 1.0 > 0.0)", 2, 0],
+      ["abs(-cos(p.z) + atan(p.x))", 2, 1 + Math.PI / 2],
+      ["degrees(asin(0.5 * sin(p.x)))", ((180 / Math.PI) * 0.5) / Math.sqrt(0.75), 90],
+    ];
+    for (const [script, L, M] of cases) {
+      const got = expr(script);
+      expect(got, script).toBeDefined();
+      expect(got![0], script).toBeCloseTo(L!, 4);
+      expect(got![1], script).toBeCloseTo(M, 4);
+    }
+  });
+
+  it("gives up on what jumps or has no bounded slope", () => {
+    for (const script of ["floor(p.x)", "fract(p.y)", "sqrt(abs(p.x))", "log(p.x)", "tan(p.x)", "p.x % 2.0", "pow(p.x, 2.0)", "select(0.0, 1.0, p.x > 0.0)", "p.x / p.y", "normalize(p).x", "asin(p.x)"]) {
+      expect(expr(script), script).toBeUndefined();
+    }
+    // a constant script needs no Steepness at all
+    expect(expr("sin(2.0) * 3.0")).toBeUndefined();
+  });
+
+  it("covers what f32 and a fused multiply-add do on the GPU", () => {
+    // f32's 123456789 % 7 is 8, and -483981688832 % 0.000366 is -32768
+    expect(expr("sin(p.x) * (123456789.0 % 7.0)")![0]).toBeGreaterThanOrEqual(8);
+    expect(expr("sin(p.x) * (-483981688832.0 % 0.0003663317475002259)")![0]).toBeGreaterThanOrEqual(32768);
+    // fused, the divisor is 5.96e-8 rather than the 1.19e-7 the CPU rounds to
+    expect(expr("sin(p.x) / (1.06884765625 * 1.2645263671875 - 1.3515859842300415)")![0]).toBeGreaterThanOrEqual(1.68e7);
   });
 });

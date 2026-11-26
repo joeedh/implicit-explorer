@@ -1,6 +1,6 @@
 import { EnumProperty, FloatProperty, nodegraph } from "../../pathux_core.js";
 import { AppNode, type NodeFamily } from "../base.js";
-import { both, bound, constantBound, productSlope, UNKNOWN, type Bound, type BoundContext } from "../codegen/bounds.js";
+import { both, bound, constantBound, exactArith, exactLow, productSlope, UNKNOWN, type Bound, type BoundContext } from "../codegen/bounds.js";
 import type { DualContext, EmitContext, EmitOutputs } from "../codegen/context.js";
 import { ScalarSocket, VectorSocket } from "../sockets.js";
 
@@ -65,20 +65,26 @@ const DUAL_MATH_OPS: Record<MathOpKind, string> = {
   [MathOpKind.MODULO]: "mod",
 };
 
-/** The WGSL divisor's size: MATH_OPS' guard turns a zero into 1e-30. */
-const divisor = (b: number) => (b === 0 ? 1e-30 : Math.abs(b));
+/**
+ * The least the WGSL divisor's size can be. MATH_OPS' guard turns an exact zero into 1e-30, but
+ * a value within its error of zero may reach the GPU as something tinier: 0 then, for an
+ * infinite bound.
+ */
+const divisor = (b: Bound) => {
+  const low = exactLow(b)!;
+  return () => (b.exact!() === 0 && !(b.err?.() ?? 0) ? 1e-30 : low());
+};
 
 /**
- * Each operation on known values exactly as the GPU computes it, in f32. Only the ones WGSL
- * rounds correctly: its divide and pow are a few ULP off, which a later subtraction could blow up.
+ * Each operation on known values as the GPU computes it, in f32. Only the ones WGSL rounds
+ * correctly: its divide and pow are a few ULP off, which a later subtraction could blow up.
  */
-const f = Math.fround;
-const EXACT_OPS: Partial<Record<MathOpKind, (a: number, b: number) => number>> = {
-  [MathOpKind.ADD]: (a, b) => f(f(a) + f(b)),
-  [MathOpKind.SUBTRACT]: (a, b) => f(f(a) - f(b)),
-  [MathOpKind.MULTIPLY]: (a, b) => f(f(a) * f(b)),
-  [MathOpKind.MIN]: (a, b) => Math.min(f(a), f(b)),
-  [MathOpKind.MAX]: (a, b) => Math.max(f(a), f(b)),
+const EXACT_OPS: Partial<Record<MathOpKind, "+" | "-" | "*" | "min" | "max">> = {
+  [MathOpKind.ADD]: "+",
+  [MathOpKind.SUBTRACT]: "-",
+  [MathOpKind.MULTIPLY]: "*",
+  [MathOpKind.MIN]: "min",
+  [MathOpKind.MAX]: "max",
 };
 
 /** The magnitude bound of each operation, from the inputs' (plan 0009, Rules). */
@@ -92,15 +98,19 @@ function mathMagnitude(op: MathOpKind, a: Bound, b: Bound): (() => number) | und
       return m && (() => m[0]() * m[1]());
     case MathOpKind.DIVIDE: {
       const am = a.M;
-      const be = b.exact;
-      return !b.varies && am !== undefined && be !== undefined ? () => am() / divisor(be()) : undefined;
+      if (b.varies || am === undefined || b.exact === undefined) {
+        return undefined;
+      }
+      const den = divisor(b);
+      return () => am() / den();
     }
     case MathOpKind.MIN:
     case MathOpKind.MAX:
       return m && (() => Math.max(m[0](), m[1]()));
     case MathOpKind.MODULO:
-      // floored, so the result lies between 0 and B
-      return b.M;
+      // A - B*floor(A/B) lies between 0 and B in exact arithmetic, but f32 rounds the floor
+      // once A/B passes 2^24; this holds either way
+      return m && (() => 2 * m[0]() + m[1]());
   }
   return undefined;
 }
@@ -116,8 +126,11 @@ function mathSlope(op: MathOpKind, a: Bound, b: Bound): (() => number) | undefin
       return productSlope(a, b);
     case MathOpKind.DIVIDE: {
       const al = a.L;
-      const be = b.exact;
-      return !b.varies && al !== undefined && be !== undefined ? () => al() / divisor(be()) : undefined;
+      if (b.varies || al === undefined || b.exact === undefined) {
+        return undefined;
+      }
+      const den = divisor(b);
+      return () => al() / den();
     }
     case MathOpKind.MIN:
     case MathOpKind.MAX:
@@ -129,10 +142,9 @@ function mathSlope(op: MathOpKind, a: Bound, b: Bound): (() => number) | undefin
 export function mathBound(op: MathOpKind, a: Bound, b: Bound): Bound {
   const M = mathMagnitude(op, a, b);
   if (!a.varies && !b.varies) {
-    const ex = both(a.exact, b.exact);
-    const fn = EXACT_OPS[op];
-    const exact = fn && ex && (() => fn(ex[0](), ex[1]()));
-    return { varies: false, L: () => 0, M: exact ? () => Math.abs(exact()) : M, exact };
+    const kind = EXACT_OPS[op];
+    const { exact, err } = kind !== undefined ? exactArith(kind, a, b) : {};
+    return { varies: false, L: () => 0, M: exact ? () => Math.abs(exact()) + (err?.() ?? 0) : M, exact, err };
   }
   return bound(mathSlope(op, a, b), M);
 }

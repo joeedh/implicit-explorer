@@ -279,8 +279,8 @@ integer, which makes the noise jump. Otherwise `L` is unknown.
 
 ## Phase 2 as built (2026-11-26)
 
-Status: Phase 1 is on master; Phase 2 is done on branch `noise-bounds`. Phase 2b (the
-expression built-ins) and Phase 3 remain.
+Status: Phases 1 and 2 are on master; Phase 2b is done on branch `expr-bounds`. Phase 3
+remains.
 
 - **Bounds are CPU thunks, not WGSL expressions.** A bound never depends on the point, only on
   props, so the CPU can always evaluate it. Each Displace packs its `L` and `M` into one
@@ -299,6 +299,40 @@ expression built-ins) and Phase 3 remain.
   Expression takes every input, since its Distance scale covers the script.
 - **On the GPU:** the noise Displace scenes now measure 1.0000, where they measured 0.36 to 0.84
   with Steepness set to the same `L`. Far from the surface the `d ± M` branch takes full steps.
+
+### Phase 2b: the expression built-ins
+
+- `expr/bounds.ts` walks the checked program on the CPU, like the dual emitter does. Each
+  built-in has a rule, and vectors use the Euclidean norm.
+  - A component-wise function with derivative at most `c` has slope `c·L`.
+  - Products use `Ma·Lb + Mb·La` on the unwidened sides.
+  - A splat or a repeated swizzle component multiplies by √n.
+- **Unknown:** what jumps or gets infinitely steep:
+  - `floor`, `ceil`, `fract`, `step`, `sign`, `%`, `mod`, `sqrt`, `log`, `tan`, `pow`,
+    `normalize` and `atan2`
+  - a division by a changing value
+  - a `select` with a changing condition
+  - a shape call
+  - `asin` and `acos` once `M ≥ 1`
+  - `smoothstep` without constant, different edges
+- Exact values carry an error bound, `err`. A GPU may fuse a multiply and an add and skip one
+  rounding, so a divisor or a smoothstep gap uses the least the value can be, and the noise
+  settings use the most.
+- On the GPU, three Expression Displace scenes with Steepness 0 stay at or under 1.
+
+Its pressure test, by a fresh agent with a CPU port of the WGSL and 40k point pairs per script:
+
+- **Broke:**
+  - **The magnitude of `%` and `mod`.** In f32, `a − b·floor(a/b)` leaves 0..b once `a/b` passes
+    2^24: f32's `123456789 % 7` is 8. Fixed: `2·M_a + M_b`, in the Math node too.
+  - **A fused multiply-add.** It changed a cancelling divisor by 2 times. Fixed with `err`.
+- **Can't be fixed by rules:** a large constant added to a changing value quantizes it, so
+  `p.x + 1e7 − 1e7` moves in steps of 1. The user guide warns about it.
+- **Spec only:** WGSL promises sin and cos only to 2^-11, and atan to 4096 ULP. Real hardware
+  does far better, and the rules assume it.
+- **Survived:** every other rule, the `varies` logic, swizzles, splats, constructors, `mix` in
+  each form, `clamp` with `lo > hi`, `select` with a bvec, lets, and the √3 splat of a float
+  result.
 
 ### Pressure test of the implementation
 

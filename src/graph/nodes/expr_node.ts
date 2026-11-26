@@ -1,7 +1,9 @@
 import { FloatProperty, StringProperty, nodegraph, nstructjs, type StructReader } from "../../pathux_core.js";
 import { GraphFamily } from "../../core/document/families.js";
 import { AppNode, type NodeFamily } from "../base.js";
+import { bound, STEADY, UNKNOWN, type Bound, type BoundContext } from "../codegen/bounds.js";
 import type { DualContext, EmitContext, EmitOutputs } from "../codegen/context.js";
+import { programBound } from "../expr/bounds.js";
 import {
   checkScript,
   describeOffset,
@@ -190,6 +192,10 @@ implicit.ExprNodeBase {
 
   /** The checked script and its result size, or a message saying why it can't be used. */
   private checked(ctx: EmitContext): { res: ScriptResult; size: number } | string {
+    return this.checkedScript(String(ctx.constant("script") ?? ""));
+  }
+
+  private checkedScript(script: string): { res: ScriptResult; size: number } | string {
     const types = new Map<string, ExprType>();
     for (const k in BUILTIN_VARS[this.family]) {
       types.set(k, VEC3);
@@ -198,7 +204,6 @@ implicit.ExprNodeBase {
       types.set(spec.name, EXPR_TYPE[spec.type] ?? F32);
     }
 
-    const script = String(ctx.constant("script") ?? "");
     const res = checkCached(script, types);
     if (res.resultType === undefined || res.resultType.kind !== "num") {
       const e = res.errors[0];
@@ -255,6 +260,38 @@ implicit.ExprNodeBase {
       dual: ctx.dual,
     });
     return { result: ctx.temp(c.size === 1 && this.outputType !== "float" ? ctx.dual.call("splat", 3, result) : result) };
+  }
+
+  /**
+   * The result's slope and magnitude bounds, worked out from the script (plan 0009, Phase 2b).
+   * A shape result has none: its Distance scale covers it.
+   */
+  override bounds(ctx: BoundContext): Record<string, Bound> | undefined {
+    if (this.outputType === "sdf") {
+      return undefined;
+    }
+    const c = this.checkedScript(String(ctx.read("script") ?? ""));
+    if (typeof c === "string") {
+      // emit reports it and outputs a constant
+      return { result: STEADY };
+    }
+    const vars = new Map<string, Bound>();
+    for (const k in BUILTIN_VARS[this.family]) {
+      vars.set(k, this.family === GraphFamily.IMPLICIT ? bound(() => 1) : UNKNOWN);
+    }
+    for (const spec of this.inputSpec) {
+      if (spec.type !== "sdf") {
+        vars.set(spec.name, ctx.input(spec.name));
+      }
+    }
+    const b = programBound(c.res.program, { vars });
+    if (c.size !== 1 || this.outputType === "float") {
+      return { result: b };
+    }
+    // a float result splats to the vector output
+    const r = Math.sqrt(3);
+    const { L, M } = b;
+    return { result: { varies: b.varies, L: L && (() => r * L()), M: M && (() => r * M()) } };
   }
 
   override emit(ctx: EmitContext): EmitOutputs {

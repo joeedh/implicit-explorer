@@ -77,6 +77,9 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
   - Displace divides by `1 + L` near the surface, and uses `d ± M` far from it. With `L` unknown it
     falls back to Steepness and warns.
   - A shape node warns about a changing value on an input outside its `varyingInputs`.
+  - `expr/bounds.ts` does the same for an Expression's script, rule by rule over the checked
+    program. Vectors use the Euclidean norm, and a component-wise function with derivative at most
+    `c` has slope `c·L`.
 - **Gradients** (`docs/plans/0008-autodiff.md`) work by forward-mode automatic differentiation.
   - A node lists inputs in `gradientInputs` and calls `ctx.gradient(name)`. The codegen
     (`codegen/dual.ts`) emits that input's subtree as dual numbers: `D1`–`D4` structs holding a

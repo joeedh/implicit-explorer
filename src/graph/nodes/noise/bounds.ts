@@ -1,4 +1,4 @@
-import { bound, type Bound, type BoundContext } from "../../codegen/bounds.js";
+import { bound, exactHigh, type Bound, type BoundContext } from "../../codegen/bounds.js";
 import { BASIS_SLOPE, type LatticeKind } from "./lattice.js";
 import { waveletSlopeBound } from "./wavelet_bound.js";
 
@@ -37,8 +37,7 @@ export function octaveGain(detail: number, roughness: number, lacunarity: number
 
 /** An upper bound of |v| for a value that doesn't change over space: exact when the CPU knows it. */
 function upper(b: Bound): (() => number) | undefined {
-  const { exact } = b;
-  return exact !== undefined ? () => Math.abs(exact()) : b.M;
+  return exactHigh(b) ?? b.M;
 }
 
 /** The sampled point's bound: the Vector input when linked, else the scope's point itself. */

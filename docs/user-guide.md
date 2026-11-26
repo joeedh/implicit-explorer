@@ -113,11 +113,21 @@ reports much less makes it take many small steps.
 
 - An **Expression** node may report too much. Raise its **Distance scale** until the holes go away.
 - **Displace** works out how fast its Amount can change when the Amount is built from Noise, Cells,
-  Warp, Position, Value, Math, Combine XYZ and Separate XYZ nodes. It then ignores Steepness, and
-  is safe and fast. Far from the surface it takes full steps.
-- For any other Amount, such as an Expression of Position, Displace says so and uses
-  **Steepness**: raise it until the holes go away. Power and Modulo of a changing value, and a noise
-  whose settings change from point to point, count as other too.
+  Warp, Position, Value, Math, Combine XYZ, Separate XYZ and Expression nodes. It then ignores
+  Steepness, and is safe and fast. Far from the surface it takes full steps.
+- Some Amounts have no worked-out rate. Displace then says so and uses **Steepness**: raise it until
+  the holes go away. These are:
+  - in an Expression: functions that jump or get infinitely steep, like `floor`, `fract`, `step`,
+    `sign`, `%`, `mod`, `sqrt`, `log`, `tan`, `pow`, `normalize` and `atan2`, a division by a
+    changing value, a `select` whose condition changes, and a shape called at a point
+  - the Math node's Power and Modulo of a changing value
+  - a noise whose settings change from point to point
+- `asin` and `acos` have a rate only while their argument stays inside -1..1 by a margin, and
+  `smoothstep` only with constant, different edges. A product such as `sin(p.x) * sin(p.y)` counts
+  each side's rate in full, which gives 2, where the true rate is about 1.41.
+- Keep large constants away from a changing value, as in `p.x + 100000.0`. The GPU's numbers have
+  about 7 digits, so the result moves in small steps instead of smoothly, and the steps can show as
+  speckles that no rate accounts for.
 - All the other nodes report a distance that's safe, as long as their inputs do.
 - A shape node warns when an input other than Displace's Amount gets a value that changes from
   point to point, such as a Sphere's Radius from a noise. Its shape may then show holes.

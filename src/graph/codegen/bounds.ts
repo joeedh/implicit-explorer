@@ -27,6 +27,11 @@ export interface Bound {
    * f32 the GPU computes, so a truncation or a cancellation comes out the same on both.
    */
   readonly exact?: () => number;
+  /**
+   * How far the GPU's value may be from exact. A GPU may fuse a multiply and an add, skipping one
+   * rounding, which matters after a cancellation. Undefined means 0.
+   */
+  readonly err?: () => number;
 }
 
 /** A value about which nothing is known. */
@@ -57,6 +62,61 @@ export function constantBound(get: () => unknown): Bound {
 
 /** A value that doesn't change over space but whose size isn't known. */
 export const STEADY: Bound = { varies: false, L: ZERO };
+
+/** The spacing of f32 values at x. */
+export function ulp(x: number): number {
+  const a = Math.abs(Math.fround(x));
+  if (!Number.isFinite(a)) {
+    return Infinity;
+  }
+  return a === 0 ? 2 ** -149 : Math.max(2 ** (Math.floor(Math.log2(a)) - 23), 2 ** -149);
+}
+
+const F = Math.fround;
+const ARITH = {
+  "+": (x: number, y: number) => F(F(x) + F(y)),
+  "-": (x: number, y: number) => F(F(x) - F(y)),
+  "*": (x: number, y: number) => F(F(x) * F(y)),
+  min: (x: number, y: number) => Math.min(F(x), F(y)),
+  max: (x: number, y: number) => Math.max(F(x), F(y)),
+};
+
+/**
+ * An operation on two known floats as the GPU computes it in f32, with its error bound: the
+ * inputs' errors carried through, plus one rounding a fused multiply-add may skip.
+ */
+export function exactArith(kind: keyof typeof ARITH, a: Bound, b: Bound): Pick<Bound, "exact" | "err"> {
+  const ax = a.exact;
+  const bx = b.exact;
+  if (ax === undefined || bx === undefined) {
+    return {};
+  }
+  const ea = a.err ?? ZERO;
+  const eb = b.err ?? ZERO;
+  const fn = ARITH[kind];
+  const exact = () => fn(ax(), bx());
+  const err = () => {
+    const [x, y, e1, e2] = [ax(), bx(), ea(), eb()];
+    if (kind === "min" || kind === "max") {
+      return Math.max(e1, e2);
+    }
+    const carried = kind === "*" ? Math.abs(x) * e2 + Math.abs(y) * e1 + e1 * e2 : e1 + e2;
+    return carried + ulp(Math.max(Math.abs(x), Math.abs(y), Math.abs(x * y), Math.abs(exact())));
+  };
+  return { exact, err };
+}
+
+/** The least |v| can be on the GPU for a known float, 0 when it may be zero. */
+export function exactLow(b: Bound): (() => number) | undefined {
+  const { exact, err } = b;
+  return exact && (() => Math.max(Math.abs(exact()) - (err?.() ?? 0), 0));
+}
+
+/** The most |v| can be on the GPU for a known float. */
+export function exactHigh(b: Bound): (() => number) | undefined {
+  const { exact, err } = b;
+  return exact && (() => Math.abs(exact()) + (err?.() ?? 0));
+}
 
 /** Builds a varying bound; a missing L or M stays unknown. */
 export function bound(L?: () => number, M?: () => number): Bound {

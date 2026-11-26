@@ -85,6 +85,27 @@ function compiled(doc: Document) {
   return s;
 }
 
+/** Displace of a sphere by Expressions of p, with Steepness 0, so only the tracked bound keeps them safe. */
+function exprDisplaceCases(scripts: Record<string, string>) {
+  const out: typeof LIP_CASES = {};
+  for (const [name, script] of Object.entries(scripts)) {
+    out[`displace_${name}`] = {
+      box: 2,
+      limit: 1,
+      build: (g) => {
+        const d = wrap(g, C(ImpDisplace), shape(g, C(ImpSphere)));
+        const e = add(g, new ImpExpr());
+        e.applySpec([], "float");
+        e.props.script.setValue(script);
+        d.props.steepness.setValue(0 as never);
+        link(g, e, "result", d, "amount");
+        return d;
+      },
+    };
+  }
+  return out;
+}
+
 /** The slope bound each noise Displace scene expects the codegen to track. */
 const TRACKED: Record<string, number> = {};
 
@@ -174,7 +195,13 @@ const LIP_CASES: Record<string, { box: number; limit: number; build: (g: nodegra
       link(g, e, "result", d, "amount");
       return d;
     },
-  },  rock_detail: { box: 2, limit: 1, build: (g) => wrap(g, C(ImpRockDetail), shape(g, C(ImpPlane))) },
+  },  ...exprDisplaceCases({
+    // the product rule gives 0.2 · (3 + 3); the true bound is 0.2 · 3√2
+    expr_sines: "0.2 * sin(p.x * 3.0) * sin(p.y * 3.0)",
+    expr_mixed: "0.3 * smoothstep(-1.0, 1.0, p.y) + 0.1 * exp(0.5 * cos(p.z * 2.0)) * clamp(dot(p, vec3(0.3, 0.4, 0.0)), -1.0, 1.0)",
+    expr_swizzle: "let q = p.zx * 2.0; 0.1 * length(vec3(sin(q), atan(p.y)))",
+  }),
+  rock_detail: { box: 2, limit: 1, build: (g) => wrap(g, C(ImpRockDetail), shape(g, C(ImpPlane))) },
   rock_detail_fine: {
     box: 2,
     limit: 1,

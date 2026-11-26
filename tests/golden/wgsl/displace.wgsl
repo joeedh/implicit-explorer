@@ -154,13 +154,15 @@ fn sdf_root(p: vec3f) -> SdfHit {
   let t0 = sdf_hit(length(p) - params[0].x, p);
   let t2 = (xm_rt(0.1) * sin((p.x * xm_rt(4.0))));
   let t3 = t2;
-  let t4 = SdfHit((t0.d + t3) / (1.0 + max(params[1].x, 0.0)), t0.near + t3, t0.mat, t0.plocal);
-  return t4;
+  let t4 = t0.d + t3;
+  let t5 = t4 / (1.0 + params[1].x);
+  let t6 = SdfHit(select(min(t5, t0.d + params[1].y), max(t5, t0.d - params[1].y), t4 >= 0.0), t0.near + t3, t0.mat, t0.plocal);
+  return t6;
 }
 
 fn material_1(si: ShadeInput) -> Surface {
-  let t5 = Surface(clamp(params[2].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[3].x, 0.0, 1.0), clamp(params[4].x, 0.0, 1.0), max(params[6].xyz, vec3f(0.0)) * max(params[7].x, 0.0), clamp(params[5].x, 0.0, 1.0));
-  return t5;
+  let t7 = Surface(clamp(params[2].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[3].x, 0.0, 1.0), clamp(params[4].x, 0.0, 1.0), max(params[6].xyz, vec3f(0.0)) * max(params[7].x, 0.0), clamp(params[5].x, 0.0, 1.0));
+  return t7;
 }
 
 fn eval_material(id: u32, si: ShadeInput) -> Surface {
