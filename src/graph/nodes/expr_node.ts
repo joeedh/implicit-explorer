@@ -1,11 +1,13 @@
 import { FloatProperty, StringProperty, nodegraph, nstructjs, type StructReader } from "../../pathux_core.js";
 import { GraphFamily } from "../../core/document/families.js";
 import { AppNode, type NodeFamily } from "../base.js";
-import type { EmitContext, EmitOutputs } from "../codegen/context.js";
+import type { DualContext, EmitContext, EmitOutputs } from "../codegen/context.js";
 import {
   checkScript,
   describeOffset,
+  emitDualProgram,
   emitProgram,
+  referencedNames,
   F32,
   nameProblem,
   VEC3,
@@ -186,10 +188,10 @@ implicit.ExprNodeBase {
     this.applySpec(this.inputSpec, this.outputType in APP_SOCKETS ? this.outputType : "float");
   }
 
-  override emit(ctx: EmitContext): EmitOutputs {
-    const builtins = BUILTIN_VARS[this.family];
+  /** The checked script and its result size, or a message saying why it can't be used. */
+  private checked(ctx: EmitContext): { res: ScriptResult; size: number } | string {
     const types = new Map<string, ExprType>();
-    for (const k in builtins) {
+    for (const k in BUILTIN_VARS[this.family]) {
       types.set(k, VEC3);
     }
     for (const spec of this.inputSpec) {
@@ -198,23 +200,72 @@ implicit.ExprNodeBase {
 
     const script = String(ctx.constant("script") ?? "");
     const res = checkCached(script, types);
-    const fail = (message: string) => {
-      ctx.error(message);
-      return {};
-    };
     if (res.resultType === undefined || res.resultType.kind !== "num") {
       const e = res.errors[0];
-      return fail(e !== undefined ? `${e.message} (${describeOffset(script, e.range.start)})` : "The script's result must be a number or vector");
+      return e !== undefined ? `${e.message} (${describeOffset(script, e.range.start)})` : "The script's result must be a number or vector";
     }
 
     const out = this.outputType;
     const size = res.resultType.size;
     if ((out === "float" || out === "sdf") && size !== 1) {
-      return fail(`The script returns a vec${size}, but the output is a ${out === "sdf" ? "distance (a float)" : "float"}`);
+      return `The script returns a vec${size}, but the output is a ${out === "sdf" ? "distance (a float)" : "float"}`;
     }
     if ((out === "vec3" || out === "color") && size !== 1 && size !== 3) {
-      return fail(`The script returns a vec${size}, but the output is a vec3`);
+      return `The script returns a vec${size}, but the output is a vec3`;
     }
+    return { res, size };
+  }
+
+  override readsPoint(ctx: EmitContext): boolean {
+    const c = this.checked(ctx);
+    if (typeof c === "string") {
+      return false;
+    }
+    const names = referencedNames(c.res.program);
+    return Object.keys(BUILTIN_VARS[this.family]).some((k) => names.has(k));
+  }
+
+  /** Shader expressions only, until shapes have duals (plan 0008, phase 3). */
+  override emitDual(ctx: DualContext): EmitOutputs | undefined {
+    if (this.family !== GraphFamily.SHADER) {
+      return undefined;
+    }
+    const c = this.checked(ctx);
+    if (typeof c === "string") {
+      ctx.error(c);
+      return {};
+    }
+    const vars = new Map<string, string>([
+      ["P", ctx.dual.position(`${ctx.si}.P`)],
+      // CLAUDENOTE: identity until si.J (step 2 of plan 0008) carries the local Jacobian.
+      ["Plocal", ctx.dual.position(`${ctx.si}.Plocal`)],
+      ["N", ctx.lift(`${ctx.si}.N`, "vec3")],
+      ["V", ctx.lift(`${ctx.si}.V`, "vec3")],
+    ]);
+    for (const spec of this.inputSpec) {
+      vars.set(spec.name, ctx.input(spec.name));
+    }
+    const result = emitDualProgram(c.res.program, {
+      vars,
+      prefix: `${ctx.uniqueName("e")}_`,
+      line: (stmt) => ctx.line(stmt),
+      sdfCall: () => {
+        throw new Error("shape calls have no gradient yet");
+      },
+      dual: ctx.dual,
+    });
+    return { result: ctx.temp(c.size === 1 && this.outputType !== "float" ? ctx.dual.call("splat", 3, result) : result) };
+  }
+
+  override emit(ctx: EmitContext): EmitOutputs {
+    const builtins = BUILTIN_VARS[this.family];
+    const c = this.checked(ctx);
+    if (typeof c === "string") {
+      ctx.error(c);
+      return {};
+    }
+    const { res, size } = c;
+    const out = this.outputType;
 
     const vars = new Map<string, string>();
     for (const k in builtins) {

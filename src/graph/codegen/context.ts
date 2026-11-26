@@ -1,4 +1,6 @@
 import type { GraphFamily } from "../../core/document/families.js";
+import type { WireType } from "../sockets.js";
+import type { DualWgsl } from "./dual_prelude.js";
 
 /** WGSL for each output socket, keyed by socket name. */
 export type EmitOutputs = Record<string, string>;
@@ -80,9 +82,35 @@ export interface EmitContext {
    */
   scalesDistance(): void;
 
+  /**
+   * The gradient of float input `name` with respect to world position, as vec3f WGSL. The
+   * input's subtree is emitted in dual mode (plan 0008), and a constant one gives a zero
+   * vector. Only shader graphs support it so far. A node that calls it lists the input in its
+   * class's gradientInputs.
+   */
+  gradient(name: string): string;
+
   /** The ids of the document's materials. */
   readonly materialIds: ReadonlySet<number>;
 
   error(message: string): void;
   warn(message: string): void;
+}
+
+/**
+ * What a node's emitDual() sees. Inputs come as dual numbers (Dn structs, see dual_prelude.ts),
+ * and the node returns a dual for each numeric output.
+ */
+export interface DualContext extends EmitContext {
+  /** The input as a dual number: D1 for a float, D3 for a vector or color. */
+  input(name: string): string;
+
+  /** The input's plain value, for inputs the node treats as constant. */
+  value(name: string): string;
+
+  /** The dual of a plain value of a wire type, with a zero derivative. */
+  lift(expr: string, type: WireType): string;
+
+  /** Dual helpers and structs. */
+  readonly dual: DualWgsl;
 }

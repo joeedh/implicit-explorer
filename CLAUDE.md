@@ -74,6 +74,10 @@ format or undo.
   down to get there calls `ctx.scalesDistance()` and passes the unscaled one as `SdfHit.near`.
 - `src/graph/nodes/shader/` holds the shader node set. After changing the noise WGSL, run
   `node tools/noise_check.mjs` while the app is running.
+- Gradients use dual numbers (`docs/plans/0008-autodiff.md`). Every shader-family and
+  both-family node that can vary needs its own `emitDual`, and `tests/dual.test.ts` checks
+  this. After changing `src/graph/codegen/dual_prelude.ts`, run `node tools/dual_check.mjs`
+  while the app is running.
 - `src/graph/` is the node-graph layer, headless so tests can import it. It holds:
   - `sockets.ts`: the app socket classes and the coercion table
   - `base.ts`: `AppNode`, with each node's family and `emit()` codegen hook

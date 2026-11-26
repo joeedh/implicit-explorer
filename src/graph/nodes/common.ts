@@ -1,6 +1,6 @@
 import { EnumProperty, FloatProperty, nodegraph } from "../../pathux_core.js";
 import { AppNode, type NodeFamily } from "../base.js";
-import type { EmitContext, EmitOutputs } from "../codegen/context.js";
+import type { DualContext, EmitContext, EmitOutputs } from "../codegen/context.js";
 import { ScalarSocket, VectorSocket } from "../sockets.js";
 
 /** Nodes that work the same in both graphs: plain numbers and vectors. */
@@ -49,6 +49,18 @@ const MATH_OPS: Record<MathOpKind, (a: string, b: string) => string> = {
   [MathOpKind.MODULO]: (a, b) => `xm_mod1(${a}, ${b})`,
 };
 
+/** The dual helper differentiating each of MATH_OPS, guards included. */
+const DUAL_MATH_OPS: Record<MathOpKind, string> = {
+  [MathOpKind.ADD]: "add",
+  [MathOpKind.SUBTRACT]: "sub",
+  [MathOpKind.MULTIPLY]: "mul",
+  [MathOpKind.DIVIDE]: "divsafe",
+  [MathOpKind.POWER]: "pow",
+  [MathOpKind.MIN]: "min",
+  [MathOpKind.MAX]: "max",
+  [MathOpKind.MODULO]: "mod",
+};
+
 export class MathOp extends CommonNode {
   static override graphDef(): nodegraph.NodeDef {
     return {
@@ -80,6 +92,10 @@ export class MathOp extends CommonNode {
     const op = MATH_OPS[ctx.constant("op") as MathOpKind] ?? MATH_OPS[MathOpKind.ADD];
     return { value: ctx.temp(op(ctx.input("a"), ctx.input("b"))) };
   }
+  override emitDual(ctx: DualContext): EmitOutputs {
+    const op = DUAL_MATH_OPS[ctx.constant("op") as MathOpKind] ?? "add";
+    return { value: ctx.temp(ctx.dual.call(op, 1, ctx.input("a"), ctx.input("b"))) };
+  }
 }
 nodegraph.registerNodeType(MathOp);
 
@@ -99,6 +115,10 @@ export class VecCompose extends CommonNode {
   }
   override emit(ctx: EmitContext): EmitOutputs {
     return { vector: ctx.temp(`vec3f(${ctx.input("x")}, ${ctx.input("y")}, ${ctx.input("z")})`) };
+  }
+  override emitDual(ctx: DualContext): EmitOutputs {
+    const parts = ["x", "y", "z"].map((k) => ctx.temp(ctx.input(k)));
+    return { vector: ctx.temp(ctx.dual.construct(3, parts)) };
   }
 }
 nodegraph.registerNodeType(VecCompose);
@@ -120,6 +140,10 @@ export class VecSplit extends CommonNode {
   override emit(ctx: EmitContext): EmitOutputs {
     const v = ctx.temp(ctx.input("vector"));
     return { x: `${v}.x`, y: `${v}.y`, z: `${v}.z` };
+  }
+  override emitDual(ctx: DualContext): EmitOutputs {
+    const v = ctx.temp(ctx.input("vector"));
+    return { x: ctx.temp(ctx.dual.swizzle(v, "x")), y: ctx.temp(ctx.dual.swizzle(v, "y")), z: ctx.temp(ctx.dual.swizzle(v, "z")) };
   }
 }
 nodegraph.registerNodeType(VecSplit);

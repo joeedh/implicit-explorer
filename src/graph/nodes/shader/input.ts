@@ -1,5 +1,5 @@
 import { Vec3Property, nodegraph } from "../../../pathux_core.js";
-import type { EmitContext, EmitOutputs } from "../../codegen/context.js";
+import type { DualContext, EmitContext, EmitOutputs } from "../../codegen/context.js";
 import { ColorSocket, VectorSocket } from "../../sockets.js";
 import { ShaderNode } from "./base.js";
 
@@ -19,6 +19,19 @@ export class ShdGeometry extends ShaderNode {
   }
   override emit(ctx: EmitContext): EmitOutputs {
     return { position: `${ctx.si}.P`, local: `${ctx.si}.Plocal`, normal: `${ctx.si}.N`, view: `${ctx.si}.V` };
+  }
+  override readsPoint(): boolean {
+    return true;
+  }
+  // The normal and view direction count as constant: a gradient ignores how they turn.
+  override emitDual(ctx: DualContext): EmitOutputs {
+    return {
+      position: ctx.temp(ctx.dual.position(`${ctx.si}.P`)),
+      // CLAUDENOTE: identity until si.J (step 2 of plan 0008) carries the local Jacobian.
+      local: ctx.temp(ctx.dual.position(`${ctx.si}.Plocal`)),
+      normal: ctx.lift(`${ctx.si}.N`, "vec3"),
+      view: ctx.lift(`${ctx.si}.V`, "vec3"),
+    };
   }
 }
 nodegraph.registerNodeType(ShdGeometry);

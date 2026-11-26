@@ -1,10 +1,12 @@
 import { nodegraph } from "../../pathux_core.js";
 import { GraphFamily } from "../../core/document/families.js";
 import { AppNode, familyAllows } from "../base.js";
-import { coerceWgsl, type WireType } from "../sockets.js";
+import { coerceWgsl } from "../sockets.js";
 import type { EmitContext, EmitOutputs } from "./context.js";
 import { prelude } from "./prelude.js";
 import { readNodeProp } from "./readprop.js";
+import { DualEmitter } from "./dual.js";
+import { fallback, Scope, type Line } from "./scope.js";
 
 type Node = nodegraph.Node;
 type Graph = nodegraph.Graph;
@@ -58,48 +60,6 @@ export interface SceneInput {
   defaultMaterialId?: number;
 }
 
-interface Line {
-  text: string;
-  node: Node | undefined;
-}
-
-/** One generated WGSL function. Nodes are emitted into it once each, as lets. */
-class Scope {
-  readonly lines: Line[] = [];
-  readonly memo = new Map<Node, EmitOutputs>();
-  readonly visiting = new Set<Node>();
-  /** Scopes this one calls, once per call site. */
-  readonly calls: Scope[] = [];
-  emissions = 0;
-  result = "";
-
-  constructor(
-    readonly name: string,
-    readonly header: string,
-    readonly family: GraphFamily,
-    readonly resultType: WireType
-  ) {}
-
-  get p(): string {
-    return this.family === GraphFamily.IMPLICIT ? "p" : "si.P";
-  }
-}
-
-function fallback(type: string, scope: Scope): string {
-  switch (type as WireType) {
-    case "float":
-      return "0.0";
-    case "vec3":
-    case "color":
-      return "vec3f(0.0)";
-    case "sdf":
-      return `sdf_empty(${scope.p})`;
-    case "surface":
-      return "surface_default()";
-  }
-  return "0.0";
-}
-
 function toNumbers(v: unknown): number[] {
   if (typeof v === "number") {
     return [v];
@@ -129,7 +89,8 @@ export function hashText(s: string): string {
   return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
 }
 
-class Compiler {
+export class Compiler {
+  readonly dual: DualEmitter = new DualEmitter(this);
   readonly slots: ParamSlot[] = [];
   readonly messages: NodeMessage[] = [];
   private readonly slotIndex = new Map<Node, Map<string, ParamSlot>>();
@@ -220,7 +181,24 @@ class Compiler {
     return coerced;
   }
 
+  /** The node's outputs as plain WGSL; a node some gradient needs comes from its dual emission. */
   emitNode(node: Node, scope: Scope): EmitOutputs {
+    if (!scope.memo.has(node) && scope.dualFirst.has(node)) {
+      const dual = this.dual.emit(node, scope);
+      // a node emitted plainly to lift it already has its plain outputs
+      if (!scope.memo.has(node)) {
+        const out: EmitOutputs = {};
+        for (const k in dual) {
+          out[k] = `${dual[k]}.v`;
+        }
+        scope.memo.set(node, out);
+      }
+    }
+    return this.emitPlain(node, scope);
+  }
+
+  /** Emits node in plain mode in scope, once. */
+  emitPlain(node: Node, scope: Scope): EmitOutputs {
     const memo = scope.memo.get(node);
     if (memo !== undefined) {
       return memo;
@@ -275,7 +253,7 @@ class Compiler {
     return scope;
   }
 
-  private context(node: Node, scope: Scope): EmitContext {
+  context(node: Node, scope: Scope): EmitContext {
     const line = (text: string) => scope.lines.push({ text, node });
     return {
       family: scope.family,
@@ -320,6 +298,7 @@ class Compiler {
       scalesDistance: () => {
         this.scaled = true;
       },
+      gradient: (name) => this.dual.gradient(node, name, scope),
       materialIds: this.materialIds,
       error: (message) => this.message(node, message),
       warn: (message) => this.message(node, message, true),
@@ -418,6 +397,9 @@ export function compileScene(input: SceneInput): CompiledScene {
     const scope = new Scope(`material_${m.id}`, `fn material_${m.id}(si: ShadeInput) -> Surface`, GraphFamily.SHADER, "surface");
     const label = m.name !== undefined ? `material "${m.name}"` : `material ${m.id}`;
     const mout = findOutput(c, m.graph, GraphFamily.SHADER, label);
+    if (mout !== undefined) {
+      c.dual.collect(mout, scope);
+    }
     scope.result = mout !== undefined ? c.emitNode(mout, scope).result : "surface_default()";
     materials.push({ scope, label, output: mout });
   }

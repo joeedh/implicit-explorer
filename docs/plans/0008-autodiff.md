@@ -1,6 +1,7 @@
 # Plan 0008: Automatic differentiation in the graphs
 
-Status: draft, pressure-tested (see the end). Not yet implemented.
+Status: pressure-tested (see the end). Step 1 of the order of work is done (see Step 1
+results); steps 2 and 3 aren't started.
 
 ## Goal
 
@@ -358,3 +359,56 @@ no GPU.
 - the compile time of dual noise, which sets `DUAL_COST`
 - how visible the seams are
 - the Phase 3 numbers
+
+## Step 1 results (2026-11-26)
+
+### Done and verified
+
+- **Code.**
+  - `Scope` and `fallback` moved to `codegen/scope.ts`.
+  - The dual mode is in `codegen/dual.ts`, and its WGSL helpers in `codegen/dual_prelude.ts`.
+  - The expression language's dual mode is `expr/dual.ts`.
+  - `AppNode` gained `gradientInputs`, `readsPoint` and `emitDual`. `EmitContext` gained
+    `gradient`, and there's the new `DualContext`.
+- **Nodes.**
+  - Duals for `MathOp`, `VecCompose`, `VecSplit`, `ShdGeometry` and `ShdExpr`.
+  - `readsPoint` on `ShdGeometry`, `ImpPosition` and the Expression nodes.
+- **Headless tests** (`tests/dual.test.ts`):
+  - a scene without gradients gets no dual code. All existing goldens are byte-identical.
+  - unlinked and constant inputs give a zero gradient with no dual code
+  - a shared node is emitted once
+  - goldens of every expression built-in (`dual_expr.wgsl`) and of math on the position
+    (`dual_math.wgsl`)
+  - the exposed, unconnected group input
+  - size accounting
+  - registry coverage
+- **GPU.**
+  - `tools/validate_wgsl.mjs` compiles both new goldens.
+  - `tools/dual_check.mjs` passes for all 146 helper and size pairs. At least 92% of the
+    random points for each one were smooth enough to check.
+
+### What dual_check found
+
+- **A real bug in the smoothstep rule.** With a tiny edge gap and a far `x`, `tr` was infinite
+  where the factor `k` was 0, which gives NaN. The partials now use the clamped `t`.
+- **div, divsafe and pow** have true derivatives beyond f32 at a divisor or base of 1e-30. The
+  hazard check exempts them, and the `d_finite3` scrub in `gradient()` covers them in scenes.
+- **The check's own kink test was too weak.** Central differences that agree at two step sizes
+  still miss a V-shaped kink (`abs`, `max`), and they average over dense jumps (`mod` with a
+  small divisor). It now also requires the forward and backward slopes to agree, and keeps
+  `mod`'s divisor away from 0.
+
+### Changes from the plan
+
+- **Noise is deferred to step 2.** `TexNoise.readsPoint` and its dual wait for the noise
+  work in plan 0009, which is changing `texture.ts` and `noise_wgsl.ts` in parallel. The
+  coverage test lists it as the one known gap.
+- **`Plocal` is a placeholder.** Its dual uses the identity Jacobian, marked `CLAUDENOTE`,
+  until step 2 adds `si.J`.
+- **Gradient-taking nodes are exempt from the coverage test.** They have no second
+  derivatives, so they keep the base behaviour: a zero gradient and a warning.
+- **The test's group case uses a test-only node.** It reads `Plocal` when its vector is
+  unlinked, like Noise, because Noise isn't wired yet.
+- **`DUAL_COST` is still the first guess (3), marked `CLAUDENOTE`.** One data point: the
+  `dual_expr` golden, about 60 operations, compiles in 97 ms against 9 ms for the plain
+  `expr` golden. That's only indicative, since the two scripts differ.

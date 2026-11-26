@@ -15,6 +15,8 @@ export { ENERGY_BYTES, buildEnergyTable, ggxEnergy } from "./src/render/energy_t
 export { maxIterations } from "./src/render/schedule_model.ts";
 export { FrameUniforms } from "./src/render/frame_uniforms.ts";
 export { prelude } from "./src/graph/codegen/prelude.ts";
+export { DualWgsl } from "./src/graph/codegen/dual_prelude.ts";
+export { helperPrelude } from "./src/graph/expr/builtins.ts";
 `;
 
 export async function loadKernels() {

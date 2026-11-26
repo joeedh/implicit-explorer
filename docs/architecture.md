@@ -68,6 +68,19 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
 - Every distance must be 1-Lipschitz. A node that has to scale its distance down to get there calls
   `ctx.scalesDistance()` and keeps the unscaled one as `SdfHit.near`.
 - `CompiledScene.hash` covers the code but not the values or positions.
+- **Gradients** (`docs/plans/0008-autodiff.md`) work by forward-mode automatic differentiation.
+  - A node lists inputs in `gradientInputs` and calls `ctx.gradient(name)`. The codegen
+    (`codegen/dual.ts`) emits that input's subtree as dual numbers: `D1`–`D4` structs holding a
+    value and its derivative with respect to world position.
+  - Nodes differentiate themselves in `emitDual(ctx)`. Expressions are differentiated by the
+    expression language (`expr/dual.ts`), with one helper per built-in (`codegen/dual_prelude.ts`).
+  - Only nodes that read the point need duals. A node says so with `readsPoint(ctx)`, and
+    everything downstream of one counts as varying. Constant subtrees stay plain and are lifted.
+  - A node that some gradient needs is emitted in dual mode only. Plain requests for it read
+    `.v`, so its code runs once.
+  - Nothing dual reaches the module unless a gradient is asked for. Gradients exist only in
+    materials so far.
+  - `tools/dual_check.mjs` checks every helper on the GPU against finite differences.
 
 ## Rendering
 

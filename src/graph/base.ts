@@ -1,6 +1,6 @@
 import { nodegraph } from "../pathux_core.js";
 import { GraphFamily } from "../core/document/families.js";
-import type { EmitContext, EmitOutputs } from "./codegen/context.js";
+import type { DualContext, EmitContext, EmitOutputs } from "./codegen/context.js";
 
 /** The family a node type belongs to; "both" types appear in either graph. */
 export type NodeFamily = GraphFamily | "both";
@@ -20,10 +20,32 @@ export class AppNode extends nodegraph.Node {
   /** Whether the Add menus list this type. */
   static listed = true;
 
+  /** Inputs whose gradient this node takes through EmitContext.gradient (plan 0008). */
+  static gradientInputs: readonly string[] = [];
+
   /** Called once per scope the node is evaluated in; returns WGSL for each output socket. */
   emit(ctx: EmitContext): EmitOutputs {
     ctx.error(`${this.def.typeName} has no code generator`);
     return {};
+  }
+
+  /**
+   * Whether this node's value depends on the point being evaluated, other than through its
+   * inputs. It must answer with the same ctx.linked tests emit() uses.
+   */
+  readsPoint(ctx: EmitContext): boolean {
+    void ctx;
+    return false;
+  }
+
+  /**
+   * The dual-mode emit: WGSL for each numeric output as a dual number, value and gradient.
+   * Undefined means the node can't be differentiated. The codegen then uses its plain value
+   * with a zero gradient, and warns.
+   */
+  emitDual(ctx: DualContext): EmitOutputs | undefined {
+    void ctx;
+    return undefined;
   }
 }
 

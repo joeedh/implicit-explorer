@@ -57,6 +57,9 @@ export class ImpPosition extends ImplicitNode {
   override emit(ctx: EmitContext): EmitOutputs {
     return { position: ctx.p };
   }
+  override readsPoint(): boolean {
+    return true;
+  }
 }
 nodegraph.registerNodeType(ImpPosition);
 
