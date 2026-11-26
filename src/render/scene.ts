@@ -196,7 +196,13 @@ export class SceneManager {
           size: Math.max(1, scene.paramCount) * 16,
           usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
         });
-        const paramsGroup = device.createBindGroup({ layout: res.paramsLayout, entries: [{ binding: 0, resource: { buffer: params } }] });
+        const paramsGroup = device.createBindGroup({
+          layout: res.paramsLayout,
+          entries: [
+            { binding: 0, resource: { buffer: params } },
+            { binding: 8, resource: { buffer: res.wavelet } },
+          ],
+        });
         return { params, paramsGroup };
       });
       if (job.kind === this.cache.kind) {

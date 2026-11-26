@@ -1,9 +1,9 @@
-import { PARAMS_DECL } from "../../graph/codegen/prelude.js";
+import { PARAMS_DECL, WAVELET_DECL } from "../../graph/codegen/prelude.js";
 import { ENERGY_SIZE } from "../energy_table.js";
 
 /**
- * Bindings shared by every trace pipeline. Group 0 is the compile's params buffer; group 1
- * belongs to a view. The layout objects in resources.ts must match these declarations.
+ * Bindings shared by every trace pipeline. Group 0 is the compile's params buffer and the
+ * wavelet tile; group 1 belongs to a view. The layout objects in resources.ts must match these declarations.
  */
 export const FRAME_DECL = `struct Frame {
   // xyz: camera position; w: angle one pixel covers, in radians
@@ -43,7 +43,7 @@ export const FRAME_DECL = `struct Frame {
 @group(1) @binding(6) var<uniform> energy: array<vec4f, ${(ENERGY_SIZE * ENERGY_SIZE) / 2}>;`;
 
 /** Everything a trace module declares before the scene code. */
-export const TRACE_HEADER = `${PARAMS_DECL}\n${FRAME_DECL}\n`;
+export const TRACE_HEADER = `${PARAMS_DECL}\n${WAVELET_DECL}\n${FRAME_DECL}\n`;
 
 /** Lines TRACE_HEADER adds; GPU message line numbers are offset by this many. */
 export const TRACE_HEADER_LINES = TRACE_HEADER.split("\n").length - 1;

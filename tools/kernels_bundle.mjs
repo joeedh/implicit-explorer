@@ -14,9 +14,10 @@ export { denoiseSteps } from "./src/render/denoise_model.ts";
 export { ENERGY_BYTES, buildEnergyTable, ggxEnergy } from "./src/render/energy_table.ts";
 export { maxIterations } from "./src/render/schedule_model.ts";
 export { FrameUniforms } from "./src/render/frame_uniforms.ts";
-export { prelude } from "./src/graph/codegen/prelude.ts";
+export { prelude, PARAMS_DECL, WAVELET_DECL } from "./src/graph/codegen/prelude.ts";
 export { DualWgsl } from "./src/graph/codegen/dual_prelude.ts";
 export { helperPrelude } from "./src/graph/expr/builtins.ts";
+export { WAVELET_BYTES, waveletTile } from "./src/graph/nodes/noise/wavelet.ts";
 `;
 
 export async function loadKernels() {

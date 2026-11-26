@@ -80,7 +80,7 @@ export function edit(text, from, to) {
 }
 
 /** Runs in the app's page. */
-async function page(jobs, energy, guideBytes, energyBytes) {
+async function page(jobs, energy, guideBytes, energyBytes, wavelet) {
   const adapter = await navigator.gpu.requestAdapter();
   const device = await adapter.requestDevice();
   const errors = [];
@@ -89,7 +89,10 @@ async function page(jobs, energy, guideBytes, energyBytes) {
   const buffer = (size, usage) => device.createBuffer({ size, usage });
   const layout = (types) => device.createBindGroupLayout({ entries: types.map((type, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })) });
   const group = (l, bs) => device.createBindGroup({ layout: l, entries: bs.map((b, binding) => ({ binding, resource: b.buffer ? b : { buffer: b } })) });
-  const paramsLayout = layout(["read-only-storage"]);
+  // the params at 0 and the wavelet tile at 8, as in src/render/resources.ts
+  const paramsLayout = device.createBindGroupLayout({
+    entries: [0, 8].map((binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } })),
+  });
   const viewLayout = layout(["uniform", "storage", "read-only-storage", "storage", "storage", "storage", "uniform"]);
   const traceLayout = device.createPipelineLayout({ bindGroupLayouts: [paramsLayout, viewLayout] });
   const pipelines = new Map();
@@ -107,6 +110,8 @@ async function page(jobs, energy, guideBytes, energyBytes) {
   };
   const energyBuf = buffer(energyBytes, U.UNIFORM | U.COPY_DST);
   device.queue.writeBuffer(energyBuf, 0, new Float32Array(energy));
+  const waveletBuf = buffer(wavelet.length * 4, U.STORAGE | U.COPY_DST);
+  device.queue.writeBuffer(waveletBuf, 0, new Float32Array(wavelet));
   const SLOTS = 32;
   const TILE = 32;
   const base64 = (bytes) => {
@@ -131,7 +136,13 @@ async function page(jobs, energy, guideBytes, energyBytes) {
     const epochs = buffer(tiles * 4, U.STORAGE);
     const stride = Math.ceil((tiles * 16) / 256) * 256;
     const tileBuf = buffer(stride * SLOTS, U.STORAGE | U.COPY_DST);
-    const g0 = group(paramsLayout, [params]);
+    const g0 = device.createBindGroup({
+      layout: paramsLayout,
+      entries: [
+        { binding: 0, resource: { buffer: params } },
+        { binding: 8, resource: { buffer: waveletBuf } },
+      ],
+    });
     const slots = [];
     for (let k = 0; k < SLOTS; k++) {
       slots.push(group(viewLayout, [frame, accum, { buffer: tileBuf, offset: k * stride, size: stride }, stats, epochs, guides, energyBuf]));
@@ -244,7 +255,7 @@ let cdp;
 /** Runs jobs in order. Each result has the mean image (rgb), per-pixel sample counts, and more. */
 export async function run(jobs, cdpArgs = []) {
   cdp ??= await connectApp(cdpArgs);
-  const args = [jobs, Array.from(K.buildEnergyTable()), K.GUIDE_BYTES, K.ENERGY_BYTES].map((x) => JSON.stringify(x)).join(", ");
+  const args = [jobs, Array.from(K.buildEnergyTable()), K.GUIDE_BYTES, K.ENERGY_BYTES, Array.from(K.waveletTile())].map((x) => JSON.stringify(x)).join(", ");
   const r = await cdp.send("Runtime.evaluate", { expression: `(${page})(${args})`, awaitPromise: true, returnByValue: true });
   if (r.exceptionDetails) {
     throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);

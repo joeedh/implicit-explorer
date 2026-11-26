@@ -10,6 +10,7 @@ import { latticeNoise, type LatticeKind } from "./lattice.js";
 import { cellsHelper } from "./cells.js";
 import { MAX_IMPULSES, sparseHelper } from "./sparse.js";
 import { erodedHelper, warpExpr } from "./warp.js";
+import "./wavelet.js";
 
 /** Noise nodes that both graphs use. */
 class NoiseNode extends AppNode {

@@ -37,7 +37,8 @@ const files = args.length > 0 ? args : fs.readdirSync(goldenDir).filter((f) => f
 
 // The declaration lives in the codegen; read it from there so the two can't drift.
 const preludeSrc = fs.readFileSync(path.join(repoRoot, "src", "graph", "codegen", "prelude.ts"), "utf8");
-const header = /PARAMS_DECL = "([^"]+)"/.exec(preludeSrc)[1];
+const header = ["PARAMS_DECL", "WAVELET_DECL"].map((n) => new RegExp(`${n} = "([^"]+)"`).exec(preludeSrc)[1]).join("\n");
+const headerLines = header.split("\n").length;
 
 // An entry point that reaches every generated function, so the pipeline compile (the
 // backend's, after Tint's validation) covers them all.
@@ -55,7 +56,7 @@ for (const f of files) {
   const name = path.basename(f);
   const code = fs.readFileSync(f, "utf8");
   if (kernels === undefined) {
-    modules.push({ name, code: `${header}\n${code}${stub}`, entries: ["xm_validate"], lines: 1, expectFail: false });
+    modules.push({ name, code: `${header}\n${code}${stub}`, entries: ["xm_validate"], lines: headerLines, expectFail: false });
     continue;
   }
   for (const kind of ["PREVIEW_KERNEL", "PATH_KERNEL"]) {
@@ -70,7 +71,7 @@ modules.push({
   name: "control: const division by zero is rejected",
   code: `${header}\nfn sdf_root(p: vec3f) -> f32 { return 1.0 / 0.0; }`,
   entries: [],
-  lines: 1,
+  lines: headerLines,
   expectFail: true,
 });
 

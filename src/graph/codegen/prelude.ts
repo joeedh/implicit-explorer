@@ -148,3 +148,9 @@ ${helperPrelude()}
 
 /** WGSL a renderer or validator prepends so the module's params reference resolves. */
 export const PARAMS_DECL = "@group(0) @binding(0) var<storage, read> params: array<vec4f>;";
+
+/**
+ * The wavelet noise's tile (nodes/noise/wavelet.ts), which the renderer always binds next to
+ * the params. Binding 8 is one no tool uses for its own buffers.
+ */
+export const WAVELET_DECL = "@group(0) @binding(8) var<storage, read> wavelet_tile: array<f32>;";

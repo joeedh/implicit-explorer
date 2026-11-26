@@ -2,6 +2,7 @@ import { ENERGY_BYTES, buildEnergyTable } from "./energy_table.js";
 import type { Gpu } from "./gpu/device.js";
 import { DENOISE_SHADER } from "./kernels/denoise.js";
 import { DISPLAY_SHADER } from "./kernels/display.js";
+import { WAVELET_BYTES, waveletTile } from "../graph/nodes/noise/wavelet.js";
 
 export interface DenoisePipelines {
   layout: GPUBindGroupLayout;
@@ -30,6 +31,8 @@ export class GpuResources {
   readonly displayPipeline: GPURenderPipeline;
   /** Uniform buffer of the kernels' reflection table. */
   readonly energy: GPUBuffer;
+  /** The wavelet noise's tile, bound in every params group. */
+  readonly wavelet: GPUBuffer;
   /** Bound where a kernel or the display has a storage buffer it isn't using. */
   readonly unused: GPUBuffer;
   private denoise: Promise<DenoisePipelines> | undefined;
@@ -43,7 +46,10 @@ export class GpuResources {
     const C = GPUShaderStage.COMPUTE;
     this.paramsLayout = device.createBindGroupLayout({
       label: "params",
-      entries: [{ binding: 0, visibility: C, buffer: { type: "read-only-storage" } }],
+      entries: [
+        { binding: 0, visibility: C, buffer: { type: "read-only-storage" } },
+        { binding: 8, visibility: C, buffer: { type: "read-only-storage" } },
+      ],
     });
     this.viewLayout = device.createBindGroupLayout({
       label: "view",
@@ -82,6 +88,8 @@ export class GpuResources {
     energyTable ??= buildEnergyTable();
     this.energy = device.createBuffer({ label: "energy", size: ENERGY_BYTES, usage: U.UNIFORM | U.COPY_DST });
     device.queue.writeBuffer(this.energy, 0, energyTable);
+    this.wavelet = device.createBuffer({ label: "wavelet tile", size: WAVELET_BYTES, usage: U.STORAGE | U.COPY_DST });
+    device.queue.writeBuffer(this.wavelet, 0, waveletTile());
     this.unused = device.createBuffer({ label: "unused", size: 32, usage: U.STORAGE });
   }
 

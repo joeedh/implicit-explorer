@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectApp } from "./cdp.mjs";
+import { loadKernels } from "./kernels_bundle.mjs";
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -31,6 +32,9 @@ const files = args.length > 0 ? args : fs.readdirSync(lipDir).filter((f) => f.en
 
 const preludeSrc = fs.readFileSync(path.join(repoRoot, "src", "graph", "codegen", "prelude.ts"), "utf8");
 const paramsDecl = /PARAMS_DECL = "([^"]+)"/.exec(preludeSrc)[1];
+// The wavelet noise's tile, at group 0, binding 8, as the renderer binds it.
+const K = await loadKernels();
+const waveletDecl = K.WAVELET_DECL;
 
 /** Pair separation; short, so the ratio is close to the local gradient. */
 const DELTA = 0.02;
@@ -53,6 +57,8 @@ fn lip_rand(s: ptr<function, u32>) -> f32 {
 }
 
 @compute @workgroup_size(${SIZE}) fn lip_main(@builtin(global_invocation_id) gid: vec3u) {
+  // keeps the tile in the auto layout, so the bind group can always hold it
+  _ = wavelet_tile[0];
   var s = gid.x * 9781u + 1u;
   let a = (vec3f(lip_rand(&s), lip_rand(&s), lip_rand(&s)) * 2.0 - 1.0) * lip_box.x;
   let z = lip_rand(&s) * 2.0 - 1.0;
@@ -71,15 +77,17 @@ const scenes = files.map((f) => {
     throw new Error(`${f} has no "// lip:" header`);
   }
   const meta = JSON.parse(header[1]);
-  return { name: path.basename(f, ".wgsl"), code: `${paramsDecl}\n${text}${kernel}`, ...meta };
+  return { name: path.basename(f, ".wgsl"), code: `${paramsDecl}\n${waveletDecl}\n${text}${kernel}`, ...meta };
 });
 
-const probe = `(async (scenes) => {
+const probe = `(async (scenes, wavelet) => {
   const adapter = await navigator.gpu.requestAdapter();
   const device = await adapter.requestDevice();
   const n = ${GROUPS * SIZE};
   const out = [];
   try {
+    const tile = device.createBuffer({ size: wavelet.length * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(tile, 0, new Float32Array(wavelet));
     for (const sc of scenes) {
       const mod = device.createShaderModule({ code: sc.code });
       const info = await mod.getCompilationInfo();
@@ -101,6 +109,7 @@ const probe = `(async (scenes) => {
           { binding: 0, resource: { buffer: params } },
           { binding: 1, resource: { buffer: res } },
           { binding: 2, resource: { buffer: box } },
+          { binding: 8, resource: { buffer: tile } },
         ],
       });
       const enc = device.createCommandEncoder();
@@ -131,7 +140,7 @@ const probe = `(async (scenes) => {
     device.destroy();
   }
   return out;
-})(${JSON.stringify(scenes)})`;
+})(${JSON.stringify(scenes)}, ${JSON.stringify(Array.from(K.waveletTile()))})`;
 
 const cdp = await connectApp(cdpArgs);
 try {

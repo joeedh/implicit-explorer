@@ -15,10 +15,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectApp } from "./cdp.mjs";
+import { loadKernels } from "./kernels_bundle.mjs";
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const read = (...p) => fs.readFileSync(path.join(repoRoot, ...p), "utf8");
 const paramsDecl = /PARAMS_DECL = "([^"]+)"/.exec(read("src", "graph", "codegen", "prelude.ts"))[1].replace("@group(0)", "@group(1)");
+// The wavelet tile moves to group 1 with the params, still at binding 8.
+const K = await loadKernels();
+const waveletDecl = K.WAVELET_DECL.replace("@group(0)", "@group(1)");
 const scene = read("tests", "golden", "wgsl", "shader_nodes.wgsl");
 
 /** The first octave's offset, which places its lattice planes; must match noise_wgsl.ts. */
@@ -31,10 +35,13 @@ for (const v of OFFSET) {
 
 // Each item is two vec4f: the point, then detail, roughness and lacunarity.
 const module = (kind) => `${paramsDecl}
+${waveletDecl}
 ${scene}
 @group(0) @binding(0) var<storage, read> items: array<vec4f>;
 @group(0) @binding(1) var<storage, read_write> results: array<f32>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+  // keeps the tile in the auto layout, so group 1 can always hold it
+  _ = wavelet_tile[0];
   if (id.x >= arrayLength(&results)) { return; }
   let p = items[id.x * 2u];
   let a = items[id.x * 2u + 1u];
@@ -85,16 +92,19 @@ for (const l of [-5, 0, 1, 1e6, 1e30, Infinity, -Infinity]) {
 }
 cases.push({ name: "out-of-range inputs", items: bad });
 
-const probe = `(async (modules, cases) => {
+const probe = `(async (modules, cases, wavelet) => {
   const adapter = await navigator.gpu.requestAdapter();
   const device = await adapter.requestDevice();
   const out = [];
   try {
+    const tile = device.createBuffer({ size: wavelet.length * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(tile, 0, new Float32Array(wavelet));
     for (const [kind, code] of modules) {
       const mod = device.createShaderModule({ code });
       const errs = (await mod.getCompilationInfo()).messages.filter((m) => m.type === "error").map((m) => m.lineNum + ": " + m.message);
       if (errs.length > 0) { throw new Error(errs.join("\\n")); }
       const pipe = await device.createComputePipelineAsync({ layout: "auto", compute: { module: mod, entryPoint: "main" } });
+      const tileGroup = device.createBindGroup({ layout: pipe.getBindGroupLayout(1), entries: [{ binding: 8, resource: { buffer: tile } }] });
       for (const c of cases) {
         // JSON has no infinities, so they come as strings
         const data = new Float32Array(c.items.length * 8);
@@ -109,6 +119,7 @@ const probe = `(async (modules, cases) => {
         const pass = enc.beginComputePass();
         pass.setPipeline(pipe);
         pass.setBindGroup(0, bg);
+        pass.setBindGroup(1, tileGroup);
         pass.dispatchWorkgroups(Math.ceil(c.items.length / 64));
         pass.end();
         enc.copyBufferToBuffer(res, 0, back, 0, size);
@@ -140,7 +151,7 @@ const cdp = await connectApp(process.argv.slice(2));
 let results;
 try {
   const r = await cdp.send("Runtime.evaluate", {
-    expression: `${probe}(${JSON.stringify(modules)}, ${JSON.stringify(jsonCases)})`,
+    expression: `${probe}(${JSON.stringify(modules)}, ${JSON.stringify(jsonCases)}, ${JSON.stringify(Array.from(K.waveletTile()))})`,
     awaitPromise: true,
     returnByValue: true,
   });
