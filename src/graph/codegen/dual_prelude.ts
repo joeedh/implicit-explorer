@@ -215,6 +215,9 @@ const DEPENDS: Record<string, (n: number) => [string, number][]> = {
  * through the sink.
  */
 export class DualWgsl {
+  /** Whether anything read the local point's Jacobian, so the kernels must estimate it. */
+  usesJacobian = false;
+
   constructor(private readonly sink: HelperSink) {}
 
   /** Makes struct Dn available; returns its name. */
@@ -231,6 +234,12 @@ export class DualWgsl {
   /** The dual of world position: its derivative is the identity. */
   position(expr: string): string {
     return `${this.struct(3)}(${expr}, mat3x3f(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))`;
+  }
+
+  /** The dual of the local point of ShadeInput si: its derivative is si.J. */
+  local(si: string): string {
+    this.usesJacobian = true;
+    return `${this.struct(3)}(${si}.Plocal, ${si}.J)`;
   }
 
   /** Builds a Dn from WGSL for its value and each derivative column. */

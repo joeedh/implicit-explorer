@@ -1,4 +1,6 @@
 // lip: {"box":3,"limit":1,"params":[0.6963642,0.1977984,0.6898932,2,0.1227878,0.9142624,-0.3860665,0,-0.7071068,0.3535534,0.6123725,0,0.5,2,1,0.5,0.3,-0.2,0.1,0,1,1,1,0,0,0,0,0,0.8,0.8,0.8,0,0.5,0,0,0,0,0,0,0,0.5,0,0,0,0,0,0,0,1,0,0,0]}
+const LOCAL_JACOBIAN = false;
+
 struct SdfHit {
   d: f32,
   // d before nodes scaled it down to keep it safe to march. Ambient occlusion needs it,
@@ -13,6 +15,8 @@ struct ShadeInput {
   Plocal: vec3f,
   N: vec3f,
   V: vec3f,
+  // ∂Plocal/∂P: column k is how Plocal moves along world axis k. Zero where it isn't known.
+  J: mat3x3f,
 }
 
 struct Surface {
@@ -22,6 +26,8 @@ struct Surface {
   emission: vec3f,
   // reflectance of a non-metal facing the viewer, as a fraction of 8%
   specular: f32,
+  // the normal to shade with; the kernels sanitize it and fall back to the geometric one
+  normal: vec3f,
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
@@ -33,8 +39,8 @@ fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
   return SdfHit(d, d, 0u, p);
 }
 
-fn surface_default() -> Surface {
-  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5);
+fn surface_default(n: vec3f) -> Surface {
+  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n);
 }
 
 fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
@@ -44,6 +50,7 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
     mix(a.metallic, b.metallic, t),
     mix(a.emission, b.emission, t),
     mix(a.specular, b.specular, t),
+    mix(a.normal, b.normal, t),
   );
 }
 
@@ -167,7 +174,7 @@ fn sdf_root(p: vec3f) -> SdfHit {
 }
 
 fn material_1(si: ShadeInput) -> Surface {
-  let t8 = Surface(clamp(params[7].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[8].x, 0.0, 1.0), clamp(params[9].x, 0.0, 1.0), max(params[11].xyz, vec3f(0.0)) * max(params[12].x, 0.0), clamp(params[10].x, 0.0, 1.0));
+  let t8 = Surface(clamp(params[7].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[8].x, 0.0, 1.0), clamp(params[9].x, 0.0, 1.0), max(params[11].xyz, vec3f(0.0)) * max(params[12].x, 0.0), clamp(params[10].x, 0.0, 1.0), si.N);
   return t8;
 }
 

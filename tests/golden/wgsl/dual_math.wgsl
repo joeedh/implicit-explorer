@@ -1,3 +1,5 @@
+const LOCAL_JACOBIAN = false;
+
 struct SdfHit {
   d: f32,
   // d before nodes scaled it down to keep it safe to march. Ambient occlusion needs it,
@@ -12,6 +14,8 @@ struct ShadeInput {
   Plocal: vec3f,
   N: vec3f,
   V: vec3f,
+  // ∂Plocal/∂P: column k is how Plocal moves along world axis k. Zero where it isn't known.
+  J: mat3x3f,
 }
 
 struct Surface {
@@ -21,6 +25,8 @@ struct Surface {
   emission: vec3f,
   // reflectance of a non-metal facing the viewer, as a fraction of 8%
   specular: f32,
+  // the normal to shade with; the kernels sanitize it and fall back to the geometric one
+  normal: vec3f,
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
@@ -32,8 +38,8 @@ fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
   return SdfHit(d, d, 0u, p);
 }
 
-fn surface_default() -> Surface {
-  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5);
+fn surface_default(n: vec3f) -> Surface {
+  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n);
 }
 
 fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
@@ -43,6 +49,7 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
     mix(a.metallic, b.metallic, t),
     mix(a.emission, b.emission, t),
     mix(a.specular, b.specular, t),
+    mix(a.normal, b.normal, t),
   );
 }
 
@@ -174,15 +181,14 @@ fn sdf_root(p: vec3f) -> SdfHit {
 
 fn material_1(si: ShadeInput) -> Surface {
   let t0 = D3(si.P, mat3x3f(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0));
-  let t1 = D3(si.Plocal, mat3x3f(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0));
-  let t2 = t0;
-  let t3 = D1(t2.v.x, vec3f(t2.d[0].x, t2.d[1].x, t2.d[2].x));
-  let t4 = D1(t2.v.y, vec3f(t2.d[0].y, t2.d[1].y, t2.d[2].y));
-  let t5 = D1(t2.v.z, vec3f(t2.d[0].z, t2.d[1].z, t2.d[2].z));
-  let t6 = d1_mul(t3, t4);
-  let t7 = d_finite3(t6.d);
-  let t8 = Surface(clamp(t7, vec3f(0.0), vec3f(1.0)), clamp(t6.v, 0.0, 1.0), clamp(params[0].x, 0.0, 1.0), max(params[2].xyz, vec3f(0.0)) * max(params[3].x, 0.0), clamp(params[1].x, 0.0, 1.0));
-  return t8;
+  let t1 = t0;
+  let t2 = D1(t1.v.x, vec3f(t1.d[0].x, t1.d[1].x, t1.d[2].x));
+  let t3 = D1(t1.v.y, vec3f(t1.d[0].y, t1.d[1].y, t1.d[2].y));
+  let t4 = D1(t1.v.z, vec3f(t1.d[0].z, t1.d[1].z, t1.d[2].z));
+  let t5 = d1_mul(t2, t3);
+  let t6 = d_finite3(t5.d);
+  let t7 = Surface(clamp(t6, vec3f(0.0), vec3f(1.0)), clamp(t5.v, 0.0, 1.0), clamp(params[0].x, 0.0, 1.0), max(params[2].xyz, vec3f(0.0)) * max(params[3].x, 0.0), clamp(params[1].x, 0.0, 1.0), si.N);
+  return t7;
 }
 
 fn eval_material(id: u32, si: ShadeInput) -> Surface {

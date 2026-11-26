@@ -85,7 +85,7 @@ export function makeChecks({ full }) {
       broken: [{ path: replace("through *= e.f / e.pdf;", "through *= 0.98 * e.f / e.pdf;") }],
       async run(rep, p) {
         const o = { rs: { ...NO_SUN, maxBounces: 64 }, sky: WHITE_SKY, w: 160, h: 120, spp: 128, patch: p.path };
-        const white = (metal, rough) => `Surface(vec3f(1.0), ${rough}, ${metal}, vec3f(0.0), 0.5)`;
+        const white = (metal, rough) => `Surface(vec3f(1.0), ${rough}, ${metal}, vec3f(0.0), 0.5, si.N)`;
         const r = await images([
           { ...o, scene: scene(FLOOR_AND_BALL, matte("1.0")) },
           { ...o, scene: scene(FLOOR_AND_BALL, white("1.0", "0.6")) },
@@ -151,7 +151,7 @@ export function makeChecks({ full }) {
       name: "a closed room is as bright at every resolution, and dark without a lamp",
       broken: [{ path: replace("const NEAR_NORMAL = 4e-4;", "const NEAR_NORMAL = 3e-2;") }],
       async run(rep, p) {
-        const lamp = "Surface(vec3f(0.8), 1.0, 0.0, select(vec3f(0.0), vec3f(5.0), si.P.y > 3.5 && length(si.P.xz) < 1.5), 0.0)";
+        const lamp = "Surface(vec3f(0.8), 1.0, 0.0, select(vec3f(0.0), vec3f(5.0), si.P.y > 3.5 && length(si.P.xz) < 1.5), 0.0, si.N)";
         const cam = { distance: 3.7, fov: 60 };
         const sizes = [
           [64, 48, 512],
@@ -168,7 +168,7 @@ export function makeChecks({ full }) {
             [80, 60, 0.1],
             [180, 135, 0.1],
             [80, 60, 0.2],
-          ].map(([w, h, t]) => ({ scene: scene(shell(t), "surface_default()"), cam, rs: { maxBounces: 8, skyColor: [1, 1, 1] }, w, h, spp: 64, patch: p.path }))
+          ].map(([w, h, t]) => ({ scene: scene(shell(t), "surface_default(si.N)"), cam, rs: { maxBounces: 8, skyColor: [1, 1, 1] }, w, h, spp: 64, patch: p.path }))
         );
         leak.forEach((r, i) => rep.below(`unlit room ${i}`, mean(r.rgb), 1e-7));
       },
@@ -177,11 +177,11 @@ export function makeChecks({ full }) {
       name: "a lamp's light scales with its strength",
       broken: [{ path: replace("if (scatterings == 1u || frame.pt.y <= 0.0) {", "if (false) {") }, { path: replace("if (scatterings == 0u) {", "if (scatterings < 3u) {") }],
       async run(rep, p) {
-        const at = (n) => scene(dist2(), `Surface(vec3f(0.6), 1.0, 0.0, select(vec3f(0.0), vec3f(${n}.0), id == 1u), 0.0)`);
+        const at = (n) => scene(dist2(), `Surface(vec3f(0.6), 1.0, 0.0, select(vec3f(0.0), vec3f(${n}.0), id == 1u), 0.0, si.N)`);
         const o = { rs: { ...NO_SUN, ...DARK, maxBounces: 4 }, cam: { pitch: 60 }, w: 96, h: 72, spp: 256, patch: p.path };
         const r = await images([1, 10, 40, 400].map((n) => ({ ...o, scene: at(n) })));
         // what the camera sees directly is clamped, so pixels with any lamp in them are left out
-        const [lamp] = await images([{ ...o, scene: scene(dist2(), "Surface(vec3f(0.0), 1.0, 0.0, select(vec3f(0.0), vec3f(1.0), id == 1u), 0.0)") }]);
+        const [lamp] = await images([{ ...o, scene: scene(dist2(), "Surface(vec3f(0.0), 1.0, 0.0, select(vec3f(0.0), vec3f(1.0), id == 1u), 0.0, si.N)") }]);
         const floor = r.map((x) => {
           let s = 0;
           for (let i = 0; i < x.rgb.length; i += 3) {
@@ -225,12 +225,12 @@ export function makeChecks({ full }) {
         const o = { w: 32, h: 24, spp: 16, denoise: true, patch: p.path };
         const inf = "bitcast<f32>(0x7f800000u + u32(params[0].x))";
         const cases = [
-          ["camera inside a shape", { scene: scene(SPHERE, "surface_default()"), cam: { distance: 0.5 } }],
-          ["infinite emission", { scene: scene(FLOOR_AND_BALL, `Surface(vec3f(0.8), 0.5, 0.0, vec3f(select(0.0, ${inf}, si.P.y > 0.0)), 0.5)`) }],
-          ["infinite color", { scene: scene(FLOOR_AND_BALL, `Surface(vec3f(select(0.5, ${inf}, si.P.y > 0.0)), 0.5, 0.0, vec3f(0.0), 0.5)`) }],
-          ["huge emission", { scene: scene(FLOOR_AND_BALL, "Surface(vec3f(0.8), 0.5, 0.0, vec3f(select(0.0, 1e30, si.P.y > 0.0)), 0.5)") }],
-          ["black", { scene: scene(FLOOR_AND_BALL, "Surface(vec3f(0.0), 0.5, 0.0, vec3f(0.0), 0.0)") }],
-          ["nothing", { scene: scene("sdf_empty(p)", "surface_default()") }],
+          ["camera inside a shape", { scene: scene(SPHERE, "surface_default(si.N)"), cam: { distance: 0.5 } }],
+          ["infinite emission", { scene: scene(FLOOR_AND_BALL, `Surface(vec3f(0.8), 0.5, 0.0, vec3f(select(0.0, ${inf}, si.P.y > 0.0)), 0.5, si.N)`) }],
+          ["infinite color", { scene: scene(FLOOR_AND_BALL, `Surface(vec3f(select(0.5, ${inf}, si.P.y > 0.0)), 0.5, 0.0, vec3f(0.0), 0.5, si.N)`) }],
+          ["huge emission", { scene: scene(FLOOR_AND_BALL, "Surface(vec3f(0.8), 0.5, 0.0, vec3f(select(0.0, 1e30, si.P.y > 0.0)), 0.5, si.N)") }],
+          ["black", { scene: scene(FLOOR_AND_BALL, "Surface(vec3f(0.0), 0.5, 0.0, vec3f(0.0), 0.0, si.N)") }],
+          ["nothing", { scene: scene("sdf_empty(p)", "surface_default(si.N)") }],
           ["no sun, no sky", { scene: OPEN, rs: { ...NO_SUN, ...DARK } }],
           ["sun below the horizon", { scene: OPEN, rs: { sunDirection: [0.3, -0.8, 0.2] } }],
           ["64 bounces", { scene: OPEN, rs: { maxBounces: 64 } }],

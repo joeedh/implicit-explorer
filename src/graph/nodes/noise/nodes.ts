@@ -2,22 +2,27 @@ import { EnumProperty, nodegraph } from "../../../pathux_core.js";
 import { GraphFamily } from "../../../core/document/families.js";
 import { AppNode, type NodeFamily } from "../../base.js";
 import type { Bound, BoundContext } from "../../codegen/bounds.js";
-import type { EmitContext, EmitOutputs } from "../../codegen/context.js";
+import type { DualContext, EmitContext, EmitOutputs } from "../../codegen/context.js";
 import { ScalarSocket, VectorSocket } from "../../sockets.js";
 import { NOISE_COST, NoiseStyle } from "./common.js";
 
 export { NoiseStyle };
-import { latticeNoise, type LatticeKind } from "./lattice.js";
+import { latticeNoise, latticeNoiseGrad, type LatticeKind } from "./lattice.js";
 import { cellsHelper } from "./cells.js";
-import { MAX_IMPULSES, sparseHelper } from "./sparse.js";
-import { erodedHelper, warpExpr } from "./warp.js";
+import { MAX_IMPULSES, sparseGradHelper, sparseHelper } from "./sparse.js";
+import { erodedGradHelper, erodedHelper, WARP_CHANNELS, warpExpr } from "./warp.js";
 import { basisSlope, noiseBound, octaveGain } from "./bounds.js";
+import { chain, dualPoint, dualSample, mapped, warnConstant } from "./dual.js";
 import "./wavelet.js";
 
 /** Noise nodes that both graphs use. */
 class NoiseNode extends AppNode {
   static override nodeFamily(): NodeFamily {
     return "both";
+  }
+  /** An unlinked vector reads the point (samplePoint). */
+  override readsPoint(ctx: EmitContext): boolean {
+    return !ctx.linked("vector");
   }
 }
 
@@ -26,6 +31,20 @@ class ShadingNoiseNode extends AppNode {
   static override nodeFamily(): NodeFamily {
     return GraphFamily.SHADER;
   }
+  override readsPoint(ctx: EmitContext): boolean {
+    return !ctx.linked("vector");
+  }
+}
+
+/** The dual of a noise whose gradient twin takes (q, ...args) and returns a NoiseSample. */
+function sampledDual(ctx: DualContext, fn: string, args: readonly string[], half: boolean): string | undefined {
+  const p = dualPoint(ctx);
+  if (p === undefined) {
+    return undefined;
+  }
+  const q = dualSample(ctx, p);
+  const s = ctx.temp(`${fn}(${[`${q}.v`, ...args].join(", ")})`);
+  return mapped(ctx, ctx.temp(chain(ctx, `${s}.v`, `${s}.g`, q)), half);
 }
 
 /** The point a noise samples: its vector input, or the local point of the graph it's in. */
@@ -122,6 +141,23 @@ export class TexNoise extends NoiseNode {
     return { value: ctx.temp(`clamp(${mapped}, 0.0, 1.0)`) };
   }
 
+  /** Through the twin of every kind and style; the legacy fBm's twin is the generic loop's. */
+  override emitDual(ctx: DualContext): EmitOutputs | undefined {
+    const kind = KIND_NAME[ctx.constant("kind") as NoiseKind] ?? "gradient";
+    const style = (ctx.constant("style") as NoiseStyle | undefined) ?? NoiseStyle.FBM;
+    let fn: string;
+    try {
+      fn = latticeNoiseGrad(ctx, kind, style);
+    } catch {
+      ctx.error(`The ${kind} noise isn't available in this version`);
+      return { value: ctx.lift("0.5", "float") };
+    }
+    ctx.cost(NOISE_COST);
+    warnConstant(ctx, this, ["roughness", "lacunarity"]);
+    const value = sampledDual(ctx, fn, ["detail", "roughness", "lacunarity"].map((k) => ctx.value(k)), style === NoiseStyle.FBM);
+    return value === undefined ? undefined : { value };
+  }
+
   /** k · |Scale| · L₀ · Σaᵢfᵢ/A, with k = 0.5 for Smooth, whose output is 0.5 + 0.5 · raw. */
   override bounds(ctx: BoundContext): Record<string, Bound> {
     const kind = KIND_NAME[ctx.read("kind") as NoiseKind] ?? "gradient";
@@ -190,6 +226,23 @@ export class TexCells extends NoiseNode {
     return { distance: ctx.temp(`clamp(${d}, 0.0, 1.0)`), cell: `${c}.id` };
   }
 
+  /** g1 and g2 are F1's and F2's gradients in q. The cell value jumps, so its derivative is 0. */
+  override emitDual(ctx: DualContext): EmitOutputs | undefined {
+    const p = dualPoint(ctx);
+    if (p === undefined) {
+      return undefined;
+    }
+    const fn = cellsHelper(ctx);
+    ctx.cost(2 * NOISE_COST);
+    warnConstant(ctx, this, ["randomness"]);
+    const q = dualSample(ctx, p);
+    const c = ctx.temp(`${fn}(${q}.v, ${ctx.value("randomness")})`);
+    const kind = ctx.constant("kind") as CellsKind;
+    const [v, g] =
+      kind === CellsKind.F2 ? [`${c}.f2`, `${c}.g2`] : kind === CellsKind.F2_MINUS_F1 ? [`(${c}.f2 - ${c}.f1)`, `(${c}.g2 - ${c}.g1)`] : [`${c}.f1`, `${c}.g1`];
+    return { distance: mapped(ctx, ctx.temp(chain(ctx, v, g, q)), false), cell: ctx.lift(`${c}.id`, "float") };
+  }
+
   /** F1 and F2 are distances, slope 1 in cell space; F2 − F1 is 2. Cell jumps at the edges. */
   override bounds(ctx: BoundContext): Record<string, Bound> {
     const k = ctx.read("kind") === CellsKind.F2_MINUS_F1 ? 2 : 1;
@@ -221,6 +274,26 @@ export class TexWarp extends NoiseNode {
     ctx.cost(3 * NOISE_COST);
     const v = ctx.temp(samplePoint(ctx));
     return { vector: ctx.temp(warpExpr(ctx, v, ctx.input("strength"), ctx.input("scale"), ctx.input("detail"))) };
+  }
+
+  /** v + Strength · w, each of w's channels through the gradient fBm's twin. */
+  override emitDual(ctx: DualContext): EmitOutputs | undefined {
+    const v = dualPoint(ctx);
+    if (v === undefined) {
+      return undefined;
+    }
+    ctx.cost(3 * NOISE_COST);
+    const fn = latticeNoiseGrad(ctx, "gradient", NoiseStyle.FBM);
+    const q = dualSample(ctx, v);
+    const detail = ctx.value("detail");
+    // the plain warp recentres the legacy fBm, which gives the twin's raw value
+    const channels = WARP_CHANNELS.map((off) => {
+      const s = ctx.temp(`${fn}(${q}.v + ${off}, ${detail}, 0.5, 2.0)`);
+      return ctx.temp(chain(ctx, `${s}.v`, `${s}.g`, q));
+    });
+    const w = ctx.temp(ctx.dual.construct(3, channels));
+    const moved = ctx.dual.call("mul", 3, ctx.dual.call("splat", 3, ctx.input("strength")), w);
+    return { vector: ctx.temp(ctx.dual.call("add", 3, v, moved)) };
   }
 
   /**
@@ -273,6 +346,14 @@ export class TexGabor extends ShadingNoiseNode {
     const args = [ctx.input("impulses"), ctx.input("frequency"), ctx.input("direction"), ctx.input("bandwidth")].join(", ");
     return { value: ctx.temp(`clamp(0.5 + 0.5 * ${fn}(${samplePoint(ctx)} * ${ctx.input("scale")}, ${args}), 0.0, 1.0)`) };
   }
+
+  override emitDual(ctx: DualContext): EmitOutputs | undefined {
+    const fn = sparseGradHelper(ctx, true);
+    ctx.cost(4 * NOISE_COST);
+    warnConstant(ctx, this, ["frequency", "direction", "bandwidth"]);
+    const value = sampledDual(ctx, fn, ["impulses", "frequency", "direction", "bandwidth"].map((k) => ctx.value(k)), true);
+    return value === undefined ? undefined : { value };
+  }
 }
 nodegraph.registerNodeType(TexGabor);
 
@@ -293,6 +374,13 @@ export class TexSparse extends ShadingNoiseNode {
     return {
       value: ctx.temp(`clamp(0.5 + 0.5 * ${fn}(${samplePoint(ctx)} * ${ctx.input("scale")}, ${ctx.input("impulses")}), 0.0, 1.0)`),
     };
+  }
+
+  override emitDual(ctx: DualContext): EmitOutputs | undefined {
+    const fn = sparseGradHelper(ctx, false);
+    ctx.cost(3 * NOISE_COST);
+    const value = sampledDual(ctx, fn, [ctx.value("impulses")], true);
+    return value === undefined ? undefined : { value };
   }
 }
 nodegraph.registerNodeType(TexSparse);
@@ -322,6 +410,15 @@ export class TexEroded extends ShadingNoiseNode {
     ctx.cost(2 * NOISE_COST);
     const args = ["detail", "roughness", "lacunarity", "erosion"].map((k) => ctx.input(k)).join(", ");
     return { value: ctx.temp(`clamp(0.5 + 0.5 * ${fn}(${samplePoint(ctx)} * ${ctx.input("scale")}, ${args}), 0.0, 1.0)`) };
+  }
+
+  /** Exact, through the gradient noise's Hessian (warp.ts). */
+  override emitDual(ctx: DualContext): EmitOutputs | undefined {
+    const fn = erodedGradHelper(ctx);
+    ctx.cost(2 * NOISE_COST);
+    warnConstant(ctx, this, ["roughness", "lacunarity", "erosion"]);
+    const value = sampledDual(ctx, fn, ["detail", "roughness", "lacunarity", "erosion"].map((k) => ctx.value(k)), true);
+    return value === undefined ? undefined : { value };
   }
 }
 nodegraph.registerNodeType(TexEroded);

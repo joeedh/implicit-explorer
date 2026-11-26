@@ -216,6 +216,10 @@ export class DualEmitter {
       ...base,
       input: (name) => this.input(node, name, scope),
       value: (name) => base.input(name),
+      varying: (name) => {
+        const src = node.inputs[name]?.resolvedEdges()[0];
+        return src !== undefined && src.dir === "out" && this.varying(src.owningNode as Node, scope);
+      },
       lift: (expr, type) => this.lift(expr, type),
       cost: (n) => {
         scope.emissions += n * DUAL_COST;

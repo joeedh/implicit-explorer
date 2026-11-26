@@ -378,7 +378,7 @@ function limitMaterials(c: Compiler, materials: readonly MaterialScope[]): numbe
     const n = m.scope.emissions;
     left -= n;
     m.scope.lines.length = 0;
-    m.scope.result = "surface_default()";
+    m.scope.result = "surface_default(si.N)";
     // the node message only shows while this material is on screen, so the graph gets one too
     const why = `too large to compile (${n} steps; all materials together are limited to ${SIZE_LIMIT}), so it's drawn plain gray`;
     c.message(m.output, `This material is ${why}`);
@@ -412,7 +412,7 @@ export function compileScene(input: SceneInput): CompiledScene {
     if (mout !== undefined) {
       c.dual.collect(mout, scope);
     }
-    scope.result = mout !== undefined ? c.emitNode(mout, scope).result : "surface_default()";
+    scope.result = mout !== undefined ? c.emitNode(mout, scope).result : "surface_default(si.N)";
     materials.push({ scope, label, output: mout });
   }
 
@@ -434,7 +434,7 @@ export function compileScene(input: SceneInput): CompiledScene {
 
   // sorted, so the order nodes are visited in doesn't change the hash
   const helpers = [...c.helpers].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, wgsl]) => wgsl);
-  const lines: Line[] = [prelude(c.scaled), ...helpers]
+  const lines: Line[] = [prelude(c.scaled, c.dual.wgsl.usesJacobian), ...helpers]
     .join("\n")
     .split("\n")
     .map((text) => ({ text, node: undefined }));
@@ -454,7 +454,7 @@ export function compileScene(input: SceneInput): CompiledScene {
       lines.push({ text: `    case ${m.id}u: { return material_${m.id}(si); }`, node: undefined });
     }
   }
-  const dflt = defaultId !== undefined ? `material_${defaultId}(si)` : "surface_default()";
+  const dflt = defaultId !== undefined ? `material_${defaultId}(si)` : "surface_default(si.N)";
   lines.push({ text: `    default: { return ${dflt}; }`, node: undefined }, { text: "  }", node: undefined }, { text: "}", node: undefined });
 
   const wgsl = lines.map((l) => l.text).join("\n") + "\n";

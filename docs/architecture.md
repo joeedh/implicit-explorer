@@ -92,8 +92,18 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
   - A node that some gradient needs is emitted in dual mode only. Plain requests for it read
     `.v`, so its code runs once.
   - Nothing dual reaches the module unless a gradient is asked for. Gradients exist only in
-    materials so far.
-  - `tools/dual_check.mjs` checks every helper on the GPU against finite differences.
+    materials so far. Bump and Gradient (`nodes/shader/bump.ts`) are the nodes that ask.
+  - Noise nodes differentiate through their gradient twins, `_grad` functions beside each noise
+    function that return the value and its gradient in noise space (`nodes/noise/dual.ts`).
+  - The local point's dual is `D3(si.Plocal, si.J)`. The kernels estimate `J = ∂Plocal/∂P` from
+    their four normal taps, and set it to 0 across a seam (`local_jacobian` in
+    `kernels/common.ts`). They do this only when the module's `LOCAL_JACOBIAN` is true, which
+    `DualWgsl.local()` sets.
+  - `tools/dual_check.mjs` checks every helper on the GPU against finite differences, and
+    `tools/noise_check.mjs` every gradient twin.
+- **Shading normals.** `Surface.normal` is the normal to shade with. Both kernels sanitize it in
+  `shading_normal`. The BSDF works in its frame, while ray offsets, shadows, AO and the denoiser's
+  guide keep the geometric normal. A path whose next direction is below the geometric surface ends.
 
 ## Noise
 

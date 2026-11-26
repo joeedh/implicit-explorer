@@ -298,6 +298,63 @@ export function basisGrad(ctx: HelperHost, kind: LatticeKind): string {
   return `nb_${kind}_g`;
 }
 
+/*
+ * Gradient noise with its Hessian, for the exact gradient of eroded noise (plan 0008). Each
+ * corner's term is W(f) a(f), with W = w.x w.y w.z and a = r·(f - corner), whose Hessian is 0.
+ * So H = Σ a ∇²W + ∇W rᵀ + r ∇Wᵀ, where ∇²W has w'' on the diagonal (u'' = 60 f (2f² - 3f + 1))
+ * and products of two w' off it. v and g are computed as nb_gradient_g computes them.
+ */
+const GRADIENT_HESSIAN = `
+struct NoiseSampleH {
+  v: f32,
+  g: vec3f,
+  h: mat3x3f,
+}
+
+fn nb_gradient_h(q: vec3f) -> NoiseSampleH {
+  let b = floor(q);
+  let c = vec3i(b);
+  let f = q - b;
+  let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  let du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  let ddu = 60.0 * f * (f * (2.0 * f - 3.0) + 1.0);
+  var s = 0.0;
+  var g = vec3f(0.0);
+  var h = mat3x3f();
+  for (var k = 0u; k < 8u; k++) {
+    let o = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u);
+    let corner = vec3f(o);
+    let w = mix(1.0 - u, u, corner);
+    let sgn = corner * 2.0 - 1.0;
+    let dw = du * sgn;
+    let ddw = ddu * sgn;
+    let r = noise_signed(noise_hash(c + vec3i(o)));
+    let a = dot(r, f - corner);
+    let ww = w.x * w.y * w.z;
+    let gw = vec3f(dw.x * w.y * w.z, w.x * dw.y * w.z, w.x * w.y * dw.z);
+    s += ww * a;
+    g += a * gw;
+    g += ww * r;
+    let hxy = dw.x * dw.y * w.z;
+    let hxz = dw.x * w.y * dw.z;
+    let hyz = w.x * dw.y * dw.z;
+    let hw = mat3x3f(
+      vec3f(ddw.x * w.y * w.z, hxy, hxz),
+      vec3f(hxy, w.x * ddw.y * w.z, hyz),
+      vec3f(hxz, hyz, w.x * w.y * ddw.z),
+    );
+    h += hw * a + mat3x3f(gw * r.x, gw * r.y, gw * r.z) + mat3x3f(r * gw.x, r * gw.y, r * gw.z);
+  }
+  return NoiseSampleH(1.6 * s, 1.6 * g, h * 1.6);
+}`;
+
+/** Gradient noise with its gradient and Hessian: nb_gradient_h(q) -> NoiseSampleH. */
+export function gradientHessian(ctx: HelperHost): string {
+  hashHelper(ctx);
+  ctx.helper("nb_gradient_h", GRADIENT_HESSIAN);
+  return "nb_gradient_h";
+}
+
 /** Every lattice function, for tools/noise_check.mjs. */
 export function latticeModule(): string {
   const parts: string[] = [];

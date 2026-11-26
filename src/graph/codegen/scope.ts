@@ -53,7 +53,7 @@ export function fallback(type: string, scope: Scope): string {
     case "sdf":
       return `sdf_empty(${scope.p})`;
     case "surface":
-      return "surface_default()";
+      return "surface_default(si.N)";
   }
   return "0.0";
 }

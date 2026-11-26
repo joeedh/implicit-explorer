@@ -27,8 +27,8 @@ export class ShdGeometry extends ShaderNode {
   override emitDual(ctx: DualContext): EmitOutputs {
     return {
       position: ctx.temp(ctx.dual.position(`${ctx.si}.P`)),
-      // CLAUDENOTE: identity until si.J (step 2 of plan 0008) carries the local Jacobian.
-      local: ctx.temp(ctx.dual.position(`${ctx.si}.Plocal`)),
+      // only when linked, since reading si.J makes the kernels estimate it
+      local: this.outputs.local.edges.length > 0 ? ctx.temp(ctx.dual.local(ctx.si)) : ctx.lift(`${ctx.si}.Plocal`, "vec3"),
       normal: ctx.lift(`${ctx.si}.N`, "vec3"),
       view: ctx.lift(`${ctx.si}.V`, "vec3"),
     };

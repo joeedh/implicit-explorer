@@ -240,10 +240,11 @@ implicit.ExprNodeBase {
       ctx.error(c);
       return {};
     }
+    // Plocal only when read, since it makes the kernels estimate si.J
+    const local = referencedNames(c.res.program).has("Plocal") ? ctx.dual.local(ctx.si) : ctx.lift(`${ctx.si}.Plocal`, "vec3");
     const vars = new Map<string, string>([
       ["P", ctx.dual.position(`${ctx.si}.P`)],
-      // CLAUDENOTE: identity until si.J (step 2 of plan 0008) carries the local Jacobian.
-      ["Plocal", ctx.dual.position(`${ctx.si}.Plocal`)],
+      ["Plocal", local],
       ["N", ctx.lift(`${ctx.si}.N`, "vec3")],
       ["V", ctx.lift(`${ctx.si}.V`, "vec3")],
     ]);

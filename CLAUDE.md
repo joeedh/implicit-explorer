@@ -82,6 +82,8 @@ format or undo.
   both-family node that can vary needs its own `emitDual`, and `tests/dual.test.ts` checks
   this. After changing `src/graph/codegen/dual_prelude.ts`, run `node tools/dual_check.mjs`
   while the app is running.
+  A node that reads the point overrides `readsPoint`, or gradients treat it as constant. A new
+  noise needs a `_grad` twin, checked against central differences by `tools/noise_check.mjs`.
 - `src/graph/` is the node-graph layer, headless so tests can import it. It holds:
   - `sockets.ts`: the app socket classes and the coercion table
   - `base.ts`: `AppNode`, with each node's family and `emit()` codegen hook

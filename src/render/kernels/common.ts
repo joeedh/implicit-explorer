@@ -81,6 +81,32 @@ fn finite3(c: vec3f) -> bool {
 fn luminance(c: vec3f) -> f32 {
   return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
+
+// A material's shading normal made safe: unit length, the geometric normal n where it's zero
+// or not finite, and reflected into n's hemisphere.
+fn shading_normal(ns: vec3f, n: vec3f) -> vec3f {
+  let l2 = dot(ns, ns);
+  if (!finite3(ns) || !(l2 > 1e-12) || l2 > 1e30) {
+    return n;
+  }
+  let u = ns * inverseSqrt(l2);
+  let c = dot(u, n);
+  return select(u, u - 2.0 * c * n, c < 0.0);
+}
+
+// The local point's Jacobian from the four normal taps P + eps t_i, with dl_i = plocal_i -
+// plocal. Column k of sum is Σ t_i[k] dl_i, mean_d is Σ dl_i, and min2 the smallest |dl_i|².
+// Since Σ t_i = 0, a smooth plocal makes Σ dl_i vanish to second order. A seam (a Repeat edge,
+// another operand) that some taps cross moves it by a quarter jump per tap, while the taps on
+// P's side keep a small dl, so the test is against the smallest, which a jump can't inflate.
+// When J is rejected it's 0, which drops the bump there. See plan 0008, Step 2 revisions.
+fn local_jacobian(sum: mat3x3f, mean_d: vec3f, min2: f32, eps: f32, same_mat: bool) -> mat3x3f {
+  let J = sum * (1.0 / (4.0 * eps));
+  if (!same_mat || dot(mean_d, mean_d) * 0.0625 > 4.0 * min2 || !finite3(J[0] + J[1] + J[2])) {
+    return mat3x3f();
+  }
+  return J;
+}
 `;
 
 export const ENTRY = `

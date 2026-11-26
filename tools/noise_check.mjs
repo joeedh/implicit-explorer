@@ -60,7 +60,7 @@ function plan(subject) {
   runs.push({ name: "continuity", c: continuity(cont, subject.planes, subject.offset, TRIPLES), check: checkContinuity });
   runs.push({ name: "out-of-range inputs", c: outOfRange(subject.settings, subject.defaults, subject.heavy), check: checkOutOfRange });
   for (const s of subject.gradSettings ?? []) {
-    runs.push({ name: `gradient ${JSON.stringify(s)}`, c: stencil(s, STENCILS, stencilStep(s), 2), check: checkGradient });
+    runs.push({ name: `gradient ${JSON.stringify(s)}`, c: stencil(s, STENCILS, subject.grad.step ?? stencilStep(s), 2), check: checkGradient });
   }
   if (subject.secant) {
     for (const s of subject.distribution) {

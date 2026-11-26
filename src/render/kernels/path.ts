@@ -149,6 +149,10 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
   var g_depth = 0.0;
   var g_length = 0.0;
   var g_done = false;
+  var jsum = mat3x3f();
+  var jmean = vec3f(0.0);
+  var jsame = true;
+  var jmin = 1e30;
 
   for (var n = 0u; n < frame.limits.x; n++) {
     let h = sdf_root(q);
@@ -212,7 +216,8 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
         } else if (!camera && (t < 1e-5 || i >= LATER_MARCH)) {
           break;
         } else {
-          P = ro + rd * t;
+          // the point just evaluated: an out-of-steps hit has already moved t, but plocal is from q
+          P = q;
           mat = h.mat;
           plocal = h.plocal;
           if (camera) {
@@ -220,18 +225,34 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
           }
           spacing = select(max(1e-4, NEAR_NORMAL * first), max(1e-4, cone * t), camera);
           N = vec3f(0.0);
+          jsum = mat3x3f();
+          jmean = vec3f(0.0);
+          jsame = true;
+          jmin = 1e30;
           i = 0u;
           phase = PH_NORMAL;
         }
       }
     } else {
       N += tet(i) * d;
+      if (LOCAL_JACOBIAN) {
+        let dl = h.plocal - plocal;
+        let tt = tet(i);
+        jsum += mat3x3f(dl * tt.x, dl * tt.y, dl * tt.z);
+        jmean += dl;
+        jmin = min(jmin, dot(dl, dl));
+        jsame = jsame && h.mat == mat;
+      }
       i++;
       if (i >= 4u) {
         let nl = length(N);
         let V = -rd;
         N = face_viewer(select(V, N / max(nl, 1e-30), nl > 1e-20), V);
-        let s = eval_material(mat, ShadeInput(P, plocal, N, V));
+        var J = mat3x3f();
+        if (LOCAL_JACOBIAN) {
+          J = local_jacobian(jsum, jmean, jmin, spacing, jsame);
+        }
+        let s = eval_material(mat, ShadeInput(P, plocal, N, V, J));
         if (!finite_surface(s)) {
           break;
         }
@@ -241,7 +262,9 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
           break;
         }
 
-        let m = onb(N);
+        // the BSDF works in the shading normal's frame; offsets and the guide keep N
+        let Ns = face_viewer(shading_normal(s.normal, N), V);
+        let m = onb(Ns);
         let vl = V * m;
         let v = vec3f(vl.xy, max(vl.z, 1e-4));
         let b = bsdf_make(s, v.z, min_rough);
@@ -265,7 +288,9 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
           sun_rd = sun_frame * vec3f(sn * cos(phi), sn * sin(phi), 1.0 - uk);
           let e = bsdf_eval(b, v, sun_rd * m);
           let w = select(1.0, power_weight(sun_pdf, e.pdf), SUN_BY_CHANCE);
-          pending = limit_light(through * e.f * sun_rad * (w / sun_pdf), depth + 1u);
+          // sun from below the real surface is blocked, whatever the shading normal says
+          let above = select(0.0, 1.0, dot(sun_rd, N) > 0.0);
+          pending = limit_light(through * e.f * sun_rad * (above * w / sun_pdf), depth + 1u);
         }
 
         let l = bsdf_sample(b, v, u_dir, u_pick.x);
@@ -277,7 +302,8 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
           min_rough = max(min_rough, WIDEN * select(1.0, sqrt(b.alpha), u_pick.x < b.p_spec));
           next_rd = normalize(m * l);
           let strongest = max(through.r, max(through.g, through.b));
-          alive = strongest > 0.0;
+          // a direction below the real surface would leak light through it, so the path ends
+          alive = strongest > 0.0 && dot(next_rd, N) > 0.0;
           if (depth >= ROULETTE_DEPTH) {
             let survival = clamp(strongest, 0.05, 0.95);
             alive = alive && u_pick.y < survival;

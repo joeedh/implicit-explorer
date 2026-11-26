@@ -125,10 +125,37 @@ for (const kind of KINDS) {
 }
 
 const cells = K.cellsHelper(host);
-for (const [name, expr, bound] of [
-  ["F1", "c.f1", 1],
-  ["F2", "c.f2", 1],
-  ["F2 - F1", "c.f2 - c.f1", 2],
+/*
+ * The third nearest distance, which only the check needs: F2 has kinks where the second and
+ * third nearest points swap. The loop is noise_cells' own.
+ */
+host.helper(
+  "check_cells_f3",
+  `
+fn check_cells_f3(p: vec3f, randomness: f32) -> f32 {
+  let q = clamp(p, vec3f(-1e9), vec3f(1e9));
+  let b = floor(q);
+  let c = vec3i(b);
+  let f = q - b;
+  let j = clamp(randomness, 0.0, 1.0) * ${K.CELLS_MAX_JITTER};
+  var d1 = 1e9;
+  var d2 = 1e9;
+  var d3 = 1e9;
+  for (var k = 0; k < 27; k++) {
+    let o = vec3i(k % 3, (k / 3) % 3, k / 9) - 1;
+    let r = length(f - (vec3f(o) + 0.5 + j * noise_signed(noise_hash(c + o))));
+    if (r < d1) { d3 = d2; d2 = d1; d1 = r; } else if (r < d2) { d3 = d2; d2 = r; } else if (r < d3) { d3 = r; }
+  }
+  return d3;
+}`
+);
+// each distance has slope at most 1, so a kink is at least half the gap between two of them away
+const F1_KINK = "0.5 * (c.f2 - c.f1)";
+const F2_KINK = `min(${F1_KINK}, 0.5 * (check_cells_f3(p, a.x) - c.f2))`;
+for (const [name, expr, grad, kink, bound] of [
+  ["F1", "c.f1", "c.g1", F1_KINK, 1],
+  ["F2", "c.f2", "c.g2", F2_KINK, 1],
+  ["F2 - F1", "c.f2 - c.f1", "c.g2 - c.g1", F2_KINK, 2],
 ]) {
   subjects.push({
     name: `cells ${name}`,
@@ -137,10 +164,15 @@ for (const [name, expr, bound] of [
     defaults: [1],
     heavy: [0.5],
     body: `let c = ${cells}(p, a.x);
-  v = ${expr};`,
+  v = ${expr};
+  vg = v;
+  g = ${grad};
+  kink = ${kink};`,
     planes: "integer",
     offset: [0, 0, 0],
     distribution: [[1], [0.5]],
+    grad: { kinks: true, slope: bound, single: true, step: 1e-3 },
+    gradSettings: [[1], [0.5]],
     bound: () => bound,
     secant: true,
   });
@@ -149,6 +181,13 @@ for (const [name, expr, bound] of [
 const gabor = K.sparseHelper(host, true);
 const sparse = K.sparseHelper(host, false);
 const erodedFn = K.erodedHelper(host, "gradient");
+const gaborGrad = K.sparseGradHelper(host, true);
+const sparseGrad = K.sparseGradHelper(host, false);
+const erodedGrad = K.erodedGradHelper(host);
+// The node maps these with 0.5 + 0.5 x; the twins' values and gradients get the same mapping.
+const halfTwin = (call) => `let s = ${call};
+  vg = 0.5 + 0.5 * s.v;
+  g = 0.5 * s.g;`;
 subjects.push(
   {
     name: "gabor",
@@ -156,7 +195,13 @@ subjects.push(
     settings: ["impulses", "frequency", "bandwidth", "direction"],
     defaults: [4, 2, 1, [0, 0, 0]],
     heavy: [16, 16, 0.05, [0.3, 0.4, 0.5]],
-    body: `v = 0.5 + 0.5 * ${gabor}(p, a.x, a.y, b.xyz, a.z);`,
+    body: `v = 0.5 + 0.5 * ${gabor}(p, a.x, a.y, b.xyz, a.z);
+  ${halfTwin(`${gaborGrad}(p, a.x, a.y, b.xyz, a.z)`)}`,
+    grad: { kinks: false, slope: 20, single: true, step: 1e-3, scale: () => 20 },
+    gradSettings: [
+      [4, 2, 1, [0, 0, 0]],
+      [8, 4, 0.5, [1, 0, 0]],
+    ],
     planes: "integer",
     offset: [0, 0, 0],
     meanHalf: true,
@@ -171,7 +216,10 @@ subjects.push(
     settings: ["impulses"],
     defaults: [4],
     heavy: [16],
-    body: `v = 0.5 + 0.5 * ${sparse}(p, a.x);`,
+    body: `v = 0.5 + 0.5 * ${sparse}(p, a.x);
+  ${halfTwin(`${sparseGrad}(p, a.x)`)}`,
+    grad: { kinks: false, slope: 4, single: true, step: 1e-3, scale: () => 4 },
+    gradSettings: [[4], [1], [16]],
     planes: "integer",
     offset: [0, 0, 0],
     meanHalf: true,
@@ -183,7 +231,16 @@ subjects.push(
     settings: [...LATTICE, "erosion"],
     defaults: [2, 0.5, 2, 1],
     heavy: [8, 0.5, 2, 16],
-    body: `v = 0.5 + 0.5 * ${erodedFn}(p, a.x, a.y, a.z, a.w);`,
+    body: `v = 0.5 + 0.5 * ${erodedFn}(p, a.x, a.y, a.z, a.w);
+  ${halfTwin(`${erodedGrad}(p, a.x, a.y, a.z, a.w)`)}`,
+    // no bound: the fBm's serves only as the scale of the gradient check's errors
+    // the finest octaves curve fast at high erosion, so the default step's truncation error shows
+    grad: { kinks: false, slope: 0.5 * L0.gradient, step: 5e-5, scale: (s) => 0.5 * octaveBound("gradient", K.NoiseStyle.FBM, 1, s[0], s[1], s[2], L0.gradient) },
+    gradSettings: [
+      [2, 0.5, 2, 1],
+      [5, 0.6, 2.3, 4],
+      [8, 0.5, 2, 16],
+    ],
     planes: "integer",
     offset: OFFSET,
     meanHalf: true,

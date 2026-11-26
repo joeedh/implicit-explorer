@@ -222,7 +222,7 @@ describe("materials", () => {
     expect(scene.messages.find((m) => m.node === out)?.message).toContain("too large to compile");
     expect(general(doc, false)[0]).toContain('The material "Default" is too large');
     const body = (id: number) => scene.wgsl.split(`fn material_${id}(`)[1].split("\n}")[0];
-    expect(body(1)).toContain("return surface_default();");
+    expect(body(1)).toContain("return surface_default(si.N);");
     expect(body(small.id)).toContain("Surface(clamp(");
   });
 

@@ -46,7 +46,7 @@ const stub = `
 @group(0) @binding(1) var<storage, read_write> xm_sink: array<f32>;
 @compute @workgroup_size(1) fn xm_validate() {
   let h = sdf_root(vec3f(params[0].x, 0.0, 0.0));
-  let s = eval_material(h.mat, ShadeInput(h.plocal, h.plocal, vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0)));
+  let s = eval_material(h.mat, ShadeInput(h.plocal, h.plocal, vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), mat3x3f(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)));
   xm_sink[0] = h.d + s.roughness + s.base_color.x;
 }`;
 

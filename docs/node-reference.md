@@ -278,6 +278,7 @@ A physically based surface: plastics, stone, metals and anything between
 | Specular | number | 0.5 | How much a non-metal reflects when seen head-on, from 0 to 1. 0.5 is 4%, which suits most materials |
 | Emission | color | 0, 0, 0 | The color of the light the surface gives off |
 | Emission strength | number | 1 | Multiplies the emission color. Can be above 1 |
+| Normal | vector |  | The direction to shade with, such as a Bump node's. Unlinked, it's the surface's own normal |
 
 Output: Surface (surface).
 
@@ -361,6 +362,30 @@ Layered noise whose finer layers fade on steep slopes, like weathered terrain. M
 | Erosion | number | 1 | How strongly slopes smooth out the finer layers, from 0 to 16 |
 
 Output: Value (number).
+
+### Bump
+
+Makes a surface look bumpy by tilting its normal along the slopes of a height, such as a noise. The shape itself doesn't change
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Height | number | 0 | How far each point would stand out, in units of Distance |
+| Distance | number | 0.05 | How far one unit of Height would move the surface, in world units. Larger is bumpier |
+| Strength | number | 1 | Blends from the plain normal at 0 to the full bump at 1 |
+| Normal | vector |  | The normal to tilt, such as another Bump's, to stack bumps. Unlinked, it's the surface's own normal |
+| Invert | setting | off | Treats the height as a depth, so high values become dents instead of bumps |
+
+Output: Normal (vector).
+
+### Gradient
+
+Which way a value grows fastest at each point, and how fast: its slope, in world space
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Value | number | 0 | The value to take the slope of, such as a noise |
+
+Output: Gradient (vector).
 
 ### Expression
 

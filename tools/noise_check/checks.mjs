@@ -159,6 +159,10 @@ const ulp = (x) => 2 ** (Math.floor(Math.log2(Math.max(Math.abs(x), 1e-30))) - 2
  * up to the octave's share of the bound, slope·(a/A)·ulp(q); plus a few ulps of the value.
  */
 function roundingError(subject, settings, p, span) {
+  if (subject.grad.single) {
+    // one lattice, sampled at p itself
+    return (subject.grad.slope * ulp(Math.max(...p.map(Math.abs)))) / span + 1e-6 / span;
+  }
   const octaves = Math.trunc(clamp(settings[0], 1, 8));
   const gain = clamp(settings[1], 0, 1);
   const lac = clamp(settings[2], 1, 8);
@@ -181,7 +185,8 @@ function roundingError(subject, settings, p, span) {
 export function checkGradient(subject, c, r) {
   const problems = [];
   nonFinite(problems, c, r, c.count);
-  const B = subject.bound(c.args[0]);
+  // the scale small errors are measured against: the bound, or a stand-in for noises without one
+  const B = (subject.grad.scale ?? subject.bound)(c.args[0]);
   const h = c.args[2];
   const errs = [];
   let skipped = 0;

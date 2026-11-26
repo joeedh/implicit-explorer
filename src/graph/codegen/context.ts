@@ -122,6 +122,9 @@ export interface DualContext extends EmitContext {
   /** The input's plain value, for inputs the node treats as constant. */
   value(name: string): string;
 
+  /** Whether the input changes over space, for a node that warns when it treats one as constant. */
+  varying(name: string): boolean;
+
   /** The dual of a plain value of a wire type, with a zero derivative. */
   lift(expr: string, type: WireType): string;
 

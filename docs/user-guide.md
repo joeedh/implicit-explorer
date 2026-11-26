@@ -28,6 +28,7 @@ A good way to start is File > Samples. Each sample shows one part of the app:
 | Terrain | hills from ridged and smooth noise |
 | Rocks | Rock Detail on boulders, and cracked mud from Cells |
 | Noise patterns | Gabor, spot, eroded, cell, wavelet and warped noise in materials |
+| Bumps | bump maps from noise, on a twisted shape and on repeated tiles |
 
 ## Files
 
@@ -166,6 +167,25 @@ A group is a set of nodes used as one node. All its instances share one definiti
   of the Set Material node. With Set Material before a Transform, the texture moves with the shape.
 - Where two shapes join, each part keeps its own material, and the faces of a cut take the material
   of the shape that cut them.
+
+### Bumps
+
+- **Bump** makes a surface look bumpy without changing the shape. Link a noise to its Height and
+  its Normal output to Principled Surface's Normal.
+  - **Distance** is how far one unit of Height would move the surface. Larger is bumpier.
+  - **Strength** blends from the plain surface at 0 to the full bump at 1. **Invert** makes dents.
+  - Link one Bump's Normal into another's to stack two bumps.
+- **Gradient** gives the slope of a value: which way it grows, and how fast per unit. Use it for
+  effects that depend on slope, such as color on the steep sides of a noise.
+- Both take the exact slope of whatever feeds them: every noise, Math, Combine and Separate XYZ,
+  Geometry and Expression node.
+  - Other settings that change from point to point, such as a noise's Roughness linked to another
+    noise, are treated as constant. The node says so.
+- A bump follows the shape, through Transform, Twist and Bend, when its noise uses the local
+  position. Where the local position jumps, as at the edges of a Repeat's cells, the bump drops to
+  the plain surface along a line about a pixel wide.
+- Bumps only change shading. Shadows and the outline stay those of the real surface, so a very
+  strong bump looks flat at grazing angles.
 
 ## Noise
 

@@ -1,7 +1,7 @@
 # Plan 0008: Automatic differentiation in the graphs
 
 Status: pressure-tested (see the end). Step 1 of the order of work is done (see Step 1
-results); steps 2 and 3 aren't started.
+results). Step 2 is done (see Step 2 revisions and Step 2 results); step 3 isn't started.
 
 ## Goal
 
@@ -412,3 +412,136 @@ no GPU.
 - **`DUAL_COST` is still the first guess (3), marked `CLAUDENOTE`.** One data point: the
   `dual_expr` golden, about 60 operations, compiles in 97 ms against 9 ms for the plain
   `expr` golden. That's only indicative, since the two scripts differ.
+
+## Step 2 revisions (2026-11-26)
+
+Plan 0009 landed while step 1 was in progress. It replaced the single `TexNoise` with six
+noise nodes in `src/graph/nodes/noise/`, and most of them already have analytic gradient
+twins. This section replaces the TexNoise bullet of Node coverage, and changes three
+details of Local Jacobian and Shading normal.
+
+### Noise
+
+- **Every noise node reads the point.** `readsPoint` is `!linked("vector")`, as `samplePoint`
+  decides. Without it, step 1's varying analysis would call an unlinked noise constant.
+- **One chain rule for all of them.** The point `p̂` is the vector input's dual, or
+  `D3(si.Plocal, si.J)`. `q̂ = p̂ · Scale` goes through `d3_mul`, so a varying Scale is
+  differentiated too. A twin returns `g = ∂n/∂q`, and `∂n/∂P_k = dot(g, q̂.d[k])`, which in
+  WGSL is `g * q̂.d`. The node's mapping (`0.5 + 0.5·n`, the clamp) follows the clamp rule.
+- **The value comes from the twin.** The legacy gradient and value fBm have the same formula
+  as the generic octave loop's twin, up to rounding. Since a dual-first node's plain value is
+  the dual's `.v`, the value shifts by rounding, and only in scenes that ask for a gradient.
+- **Per node:**
+  - `TexNoise`: `latticeNoiseGrad` for every kind and style.
+  - `TexCells`: Distance from `g1`, `g2`, or `g2 − g1`. Cell value has a zero derivative.
+  - `TexWarp`: `v̂ + Strength · ŵ`, with `ŵ` built from three gradient fBm twins. Strength
+    and Scale are differentiated.
+  - `TexSparse`, `TexGabor`: new `_grad` twins in `sparse.ts`. The window `(1 − r²)³` gives
+    `−6 (1 − r²)² d`. Gabor adds the product rule through the Gaussian and the cosine.
+  - `TexEroded`: the damping `1 / (1 + k |D|²)` depends on `D = Σ ∇n`, so its exact gradient
+    needs the basis's Hessian. A new `nb_gradient_h` returns the value, gradient and Hessian
+    of gradient noise, the only kind Eroded uses. Then
+    `∂D/∂p₀ = Σ freq_i H_i`, and the product rule gives each octave's term.
+- **The other inputs count as constant.** Detail and Impulses are discrete, so they have no
+  derivative to lose. Roughness, Lacunarity, Randomness, Frequency, Direction, Bandwidth and
+  Erosion are continuous: when one of them varies, the node warns that the gradient ignores
+  it. `DualContext` gains `varying(name)` for this.
+- **Checks.** `tools/noise_check.mjs` checks every new twin against central differences, as
+  it does the lattice twins. Cells skips samples near cell borders, where F1 and F2 have
+  kinks. `tools/dual_check.mjs` stays about the helpers.
+
+### Local Jacobian: the continuity check needs no storage
+
+- The plan's check compares each tap with `plocal + ε J t_i`, which needs all four taps kept
+  until `J` is known: 12 more registers.
+- Instead, since `Σ t_i = 0`, the mean of the four tap values is `plocal(P) + O(ε²)` for a
+  smooth `plocal`. A jump at one tap moves the mean by a quarter of the jump. So the check
+  is `|mean − plocal| ≤ c·ε·(1 + ‖J‖)`, with one more vec3 accumulator.
+- `J` is accumulated from `plocal_i − plocal`, which keeps the large common part out of the
+  sum.
+
+### Shading normal: sanitized in the kernel, not in Principled
+
+- Every `Surface` reaches the kernels, including the tools' hand-written ones and mixes of
+  two surfaces. So the sanitizing moves into one kernel function, `shading_normal(Ns, N)`,
+  used by both kernels:
+  - safe normalize
+  - `N` when the vector is zero or not finite
+  - reflected into `N`'s hemisphere
+- Principled's `normal` input passes the link or `si.N` through. The Bump node still
+  normalizes its own output.
+- The tools' `Surface(…)` literals gain `si.N` as their last field, and
+  `surface_default()` becomes `surface_default(si.N)`. Every one of them is inside an
+  `eval_material(id, si)`.
+- `ShadeInput` gains `J` as its fifth field. `tools/validate_wgsl.mjs` passes the identity.
+
+### Pressure test of the revisions (2026-11-26)
+
+A fresh subagent was given this section and the code, and tried to falsify it.
+
+- **Broke: the seam check.** Its threshold `c·ε·(1 + ‖J‖)` used the estimated J, and a jump
+  inflates that estimate along with the mean. The ratio of shift to threshold then depends only on
+  which taps crossed: 0.58/c for one tap, 1/c for two. At c = 1 no single-tap crossing was ever
+  caught, and the simulation confirmed it on Repeat edges. The per-tap check of the original plan
+  is equivalent and had the same flaw.
+  - **Change:** the threshold is now the smallest `|plocal_i − plocal|` over the taps. A tap on
+    P's side keeps a small one, and a jump can't make it larger. The check is
+    `|mean| ≤ 2 · min_i |dl_i|`. When all four taps cross, J's estimate cancels the offset and stays
+    right, so passing it is harmless.
+- **Gap: on an out-of-steps hit, `plocal` came from a different point than `P`.** The march had
+  already moved `t` by a step that could be 1.4 ε, which shifts the mean by `J·step`. Both kernels
+  now take `P = q`, the point that was evaluated.
+- **Survived:**
+  - the legacy fBm and the generic twin compute the same formula
+  - `g * q̂.d` is the right chain rule, and Warp's three channels assemble into the right D3
+  - Cells' g1 and g2 are the gradients in the space the node samples
+  - Eroded's `∂D/∂p₀ = Σ freq_i H_i`
+  - the Spot and Gabor derivatives
+  - `readsPoint = !linked("vector")`, which no other caller depends on
+  - every tool's `Surface` literal is inside `eval_material(id, si)`
+  - sanitizing in the kernels is better than in Principled, since `surface_mix` doesn't normalize
+- **Gap: F2's kinks include swaps of the second and third nearest points.** noise_check now
+  computes F3 in a check-only function to skip those samples.
+
+## Step 2 results (2026-11-26)
+
+### Done and verified
+
+- Every noise node has `readsPoint` and an `emitDual`. The coverage test has no exemptions left.
+- New twins: `noise_sparse_grad`, `noise_gabor_grad`, and `noise_eroded_gradient_grad` through
+  `nb_gradient_h`, the gradient basis's Hessian.
+- `ShadeInput.J`, `LOCAL_JACOBIAN`, and the seam check in both kernels. `Surface.normal`, with
+  `shading_normal` in both kernels. The path tracer ends paths below the geometric surface and
+  drops sun light from below it. The preview evaluates the material once, before the debug views,
+  so Normals shows the shading normal.
+- New nodes Bump and Gradient, and Principled's Normal input. A new sample, Bumps.
+- **Tests:** 250 pass. New goldens `dual_noise` and `dual_bump`. Every existing golden changed only
+  in its prelude and its `Surface(…)` constructors, checked by diff.
+- **GPU:**
+  - `validate_wgsl`, with `--kernel`, passes, including the two new goldens, whose
+    `LOCAL_JACOBIAN` is true.
+  - `path_check` passes all 9 checks, and `dual_check` all 146 helpers.
+  - `noise_check` passes 139 of 139, with gradient runs for Cells, Gabor, Spot and Eroded.
+  - `smoke_samples` passes for every sample, Bumps included.
+- **Visual:** the Bumps sample's stone shows its noise following the twist and the uneven scale.
+  The Normals view shows no streaks at the floor's Repeat edges, including with the tiles widened
+  to touch, so that every cell edge crosses a flat top.
+
+### What the checks found
+
+- **Eroded's twin was right, but the default stencil step wasn't.** At Erosion 16 and 8 octaves,
+  one sample in 2048 differed from central differences by 38%. At a step of 5e-5 none did, so it
+  was the differences' truncation error at the finest octaves.
+- **Eroded has no slope bound.** Its damping can steepen the noise past the fBm's bound (3.35
+  against 2.48). The check's error scale is now `grad.scale`, apart from the slope bound.
+
+### Still open
+
+- **`DUAL_COST` is still the first guess (3), marked `CLAUDENOTE`.** The Bumps sample's three
+  materials sum to 198 units, well under the limit. Calibrating it needs compile times of bumped
+  scenes at several sizes.
+- **Not measured: the cost of J in the trace loop**, with and without `LOCAL_JACOBIAN`.
+- **The seam check's far limit.** It misses a seam whose jump is under about 8√3 ≈ 14 ε‖J‖. At t = 100,
+  ε ≈ 0.1, so a Repeat spacing under 1.4 units can slip through there. At that distance a pixel
+  spans several cells anyway.
+- Step 3, the spike on exact shape normals, isn't started.

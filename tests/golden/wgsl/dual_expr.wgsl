@@ -1,3 +1,5 @@
+const LOCAL_JACOBIAN = true;
+
 struct SdfHit {
   d: f32,
   // d before nodes scaled it down to keep it safe to march. Ambient occlusion needs it,
@@ -12,6 +14,8 @@ struct ShadeInput {
   Plocal: vec3f,
   N: vec3f,
   V: vec3f,
+  // ∂Plocal/∂P: column k is how Plocal moves along world axis k. Zero where it isn't known.
+  J: mat3x3f,
 }
 
 struct Surface {
@@ -21,6 +25,8 @@ struct Surface {
   emission: vec3f,
   // reflectance of a non-metal facing the viewer, as a fraction of 8%
   specular: f32,
+  // the normal to shade with; the kernels sanitize it and fall back to the geometric one
+  normal: vec3f,
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
@@ -32,8 +38,8 @@ fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
   return SdfHit(d, d, 0u, p);
 }
 
-fn surface_default() -> Surface {
-  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5);
+fn surface_default(n: vec3f) -> Surface {
+  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n);
 }
 
 fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
@@ -43,6 +49,7 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
     mix(a.metallic, b.metallic, t),
     mix(a.emission, b.emission, t),
     mix(a.specular, b.specular, t),
+    mix(a.normal, b.normal, t),
   );
 }
 
@@ -461,9 +468,9 @@ fn material_1(si: ShadeInput) -> Surface {
   let e0_d9 = e0_b;
   let e0_d10 = e0_a;
   let e0_d11 = D3(vec3f(e0_d9.v, e0_d10.v), mat3x3f(vec3f(e0_d9.d[0], e0_d10.d[0]), vec3f(e0_d9.d[1], e0_d10.d[1]), vec3f(e0_d9.d[2], e0_d10.d[2])));
-  let t1 = d1_add(d1_add(d1_add(d1_add(d1_add(d1_add(d1_add(d1_add(d1_add(e0_s, e0_s2), e0_t), e0_t2), e0_u), e0_w), d2_length(D2(e0_d7.v.xy, mat3x2f(e0_d7.d[0].xy, e0_d7.d[1].xy, e0_d7.d[2].xy)))), D1(e0_d8.v.y, vec3f(e0_d8.d[0].y, e0_d8.d[1].y, e0_d8.d[2].y))), D1(e0_d11.v.z, vec3f(e0_d11.d[0].z, e0_d11.d[1].z, e0_d11.d[2].z))), d3_length(D3(si.Plocal, mat3x3f(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))));
+  let t1 = d1_add(d1_add(d1_add(d1_add(d1_add(d1_add(d1_add(d1_add(d1_add(e0_s, e0_s2), e0_t), e0_t2), e0_u), e0_w), d2_length(D2(e0_d7.v.xy, mat3x2f(e0_d7.d[0].xy, e0_d7.d[1].xy, e0_d7.d[2].xy)))), D1(e0_d8.v.y, vec3f(e0_d8.d[0].y, e0_d8.d[1].y, e0_d8.d[2].y))), D1(e0_d11.v.z, vec3f(e0_d11.d[0].z, e0_d11.d[1].z, e0_d11.d[2].z))), d3_length(D3(si.Plocal, si.J)));
   let t2 = d_finite3(t1.d);
-  let t3 = Surface(clamp(t2, vec3f(0.0), vec3f(1.0)), clamp(params[0].x, 0.0, 1.0), clamp(params[1].x, 0.0, 1.0), max(params[3].xyz, vec3f(0.0)) * max(params[4].x, 0.0), clamp(params[2].x, 0.0, 1.0));
+  let t3 = Surface(clamp(t2, vec3f(0.0), vec3f(1.0)), clamp(params[0].x, 0.0, 1.0), clamp(params[1].x, 0.0, 1.0), max(params[3].xyz, vec3f(0.0)) * max(params[4].x, 0.0), clamp(params[2].x, 0.0, 1.0), si.N);
   return t3;
 }
 

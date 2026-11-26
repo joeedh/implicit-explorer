@@ -1,3 +1,5 @@
+const LOCAL_JACOBIAN = false;
+
 struct SdfHit {
   d: f32,
   // d before nodes scaled it down to keep it safe to march. Ambient occlusion needs it,
@@ -12,6 +14,8 @@ struct ShadeInput {
   Plocal: vec3f,
   N: vec3f,
   V: vec3f,
+  // ∂Plocal/∂P: column k is how Plocal moves along world axis k. Zero where it isn't known.
+  J: mat3x3f,
 }
 
 struct Surface {
@@ -21,6 +25,8 @@ struct Surface {
   emission: vec3f,
   // reflectance of a non-metal facing the viewer, as a fraction of 8%
   specular: f32,
+  // the normal to shade with; the kernels sanitize it and fall back to the geometric one
+  normal: vec3f,
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
@@ -32,8 +38,8 @@ fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
   return SdfHit(d, d, 0u, p);
 }
 
-fn surface_default() -> Surface {
-  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5);
+fn surface_default(n: vec3f) -> Surface {
+  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n);
 }
 
 fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
@@ -43,6 +49,7 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
     mix(a.metallic, b.metallic, t),
     mix(a.emission, b.emission, t),
     mix(a.specular, b.specular, t),
+    mix(a.normal, b.normal, t),
   );
 }
 
@@ -154,12 +161,12 @@ fn sdf_root(p: vec3f) -> SdfHit {
 
 fn material_1(si: ShadeInput) -> Surface {
   let t2 = ((si.N * xm_rt(0.5)) + xm_rt(0.5));
-  let t3 = Surface(clamp(t2, vec3f(0.0), vec3f(1.0)), clamp(params[1].x, 0.0, 1.0), clamp(params[2].x, 0.0, 1.0), max(params[4].xyz, vec3f(0.0)) * max(params[5].x, 0.0), clamp(params[3].x, 0.0, 1.0));
+  let t3 = Surface(clamp(t2, vec3f(0.0), vec3f(1.0)), clamp(params[1].x, 0.0, 1.0), clamp(params[2].x, 0.0, 1.0), max(params[4].xyz, vec3f(0.0)) * max(params[5].x, 0.0), clamp(params[3].x, 0.0, 1.0), si.N);
   return t3;
 }
 
 fn material_2(si: ShadeInput) -> Surface {
-  let t4 = Surface(clamp(params[6].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[7].x, 0.0, 1.0), clamp(params[8].x, 0.0, 1.0), max(params[10].xyz, vec3f(0.0)) * max(params[11].x, 0.0), clamp(params[9].x, 0.0, 1.0));
+  let t4 = Surface(clamp(params[6].xyz, vec3f(0.0), vec3f(1.0)), clamp(params[7].x, 0.0, 1.0), clamp(params[8].x, 0.0, 1.0), max(params[10].xyz, vec3f(0.0)) * max(params[11].x, 0.0), clamp(params[9].x, 0.0, 1.0), si.N);
   return t4;
 }
 

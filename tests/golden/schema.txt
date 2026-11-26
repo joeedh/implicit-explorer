@@ -1262,6 +1262,28 @@ inputs : array(abstract(pathux.NodeSocketBase));
 outputs : array(abstract(pathux.NodeSocketBase));
 VERSION : int;
 }
+graph.ShdBump id=1557133392 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
+graph.ShdGradient id=554243412 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
 graph.MathValue id=1995424130 {
 id : string;
 label : optional(string);

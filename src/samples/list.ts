@@ -17,4 +17,5 @@ export const SAMPLES: readonly Sample[] = [
   { name: "terrain", title: "Terrain", description: "Hills from ridged and smooth noise" },
   { name: "rocks", title: "Rocks", description: "Rock Detail on boulders, and cracked mud from Cells" },
   { name: "patterns", title: "Noise patterns", description: "Gabor, spot, eroded, cell, wavelet and warped noise in materials" },
+  { name: "bumps", title: "Bumps", description: "Bump maps from noise, on a twisted shape and on repeated tiles" },
 ];

@@ -1,6 +1,6 @@
 import { nodegraph } from "../../../pathux_core.js";
 import type { EmitContext, EmitOutputs } from "../../codegen/context.js";
-import { ColorSocket, ScalarSocket, SurfaceSocket } from "../../sockets.js";
+import { ColorSocket, ScalarSocket, SurfaceSocket, VectorSocket } from "../../sockets.js";
 import { ShaderNode } from "./base.js";
 
 export class ShdPrincipled extends ShaderNode {
@@ -20,6 +20,11 @@ export class ShdPrincipled extends ShaderNode {
         ),
         emission: new ColorSocket("in", { uiName: "Emission", description: "The color of the light the surface gives off" }, [0, 0, 0]),
         emissionStrength: new ScalarSocket("in", { uiName: "Emission strength", description: "Multiplies the emission color. Can be above 1" }, 1),
+        normal: new VectorSocket("in", {
+          uiName: "Normal",
+          description: "The direction to shade with, such as a Bump node's. Unlinked, it's the surface's own normal",
+          noDefault: true,
+        }),
       },
       outputs: { surface: new SurfaceSocket("out", { uiName: "Surface", description: "The surface" }) },
     };
@@ -30,7 +35,8 @@ export class ShdPrincipled extends ShaderNode {
     const m = `clamp(${ctx.input("metallic")}, 0.0, 1.0)`;
     const s = `clamp(${ctx.input("specular")}, 0.0, 1.0)`;
     const e = `max(${ctx.input("emission")}, vec3f(0.0)) * max(${ctx.input("emissionStrength")}, 0.0)`;
-    return { surface: ctx.temp(`Surface(${bc}, ${r}, ${m}, ${e}, ${s})`) };
+    const n = ctx.linked("normal") ? ctx.input("normal") : `${ctx.si}.N`;
+    return { surface: ctx.temp(`Surface(${bc}, ${r}, ${m}, ${e}, ${s}, ${n})`) };
   }
 }
 nodegraph.registerNodeType(ShdPrincipled);
@@ -50,7 +56,7 @@ export class ShdEmission extends ShaderNode {
   }
   override emit(ctx: EmitContext): EmitOutputs {
     const e = `max(${ctx.input("color")}, vec3f(0.0)) * max(${ctx.input("strength")}, 0.0)`;
-    return { surface: ctx.temp(`Surface(vec3f(0.0), 1.0, 0.0, ${e}, 0.0)`) };
+    return { surface: ctx.temp(`Surface(vec3f(0.0), 1.0, 0.0, ${e}, 0.0, ${ctx.si}.N)`) };
   }
 }
 nodegraph.registerNodeType(ShdEmission);

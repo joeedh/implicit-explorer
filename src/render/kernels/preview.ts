@@ -35,10 +35,8 @@ fn srgb(x: vec3f) -> vec3f {
   return select(1.055 * pow(x, vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3f(0.0031308));
 }
 
-fn shade(P: vec3f, normal: vec3f, rd: vec3f, mat: u32, plocal: vec3f, shadow: f32, occ: f32) -> vec3f {
-  let V = -rd;
-  let N = face_viewer(normal, V);
-  let s = eval_material(mat, ShadeInput(P, plocal, N, V));
+// N is the shading normal. The shadow and AO phases already used the geometric one.
+fn shade(s: Surface, N: vec3f, V: vec3f, shadow: f32, occ: f32) -> vec3f {
   let m = onb(N);
   let vl = V * m;
   let v = vec3f(vl.xy, max(vl.z, 1e-4));
@@ -89,6 +87,10 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
   var occ = 0.0;
   var sca = 1.0;
   var iters = 0u;
+  var jsum = mat3x3f();
+  var jmean = vec3f(0.0);
+  var jsame = true;
+  var jmin = 1e30;
 
   for (var n = 0u; n < MAX_ITER; n++) {
     let h = sdf_root(q);
@@ -118,7 +120,8 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
       }
       if (stop) {
         if (hit) {
-          P = ro + rd * t;
+          // the point just evaluated: an out-of-steps hit has already moved t, but plocal is from q
+          P = q;
           neps = max(1e-4, cone * t);
           phase = PH_NORMAL;
           i = 0u;
@@ -128,6 +131,14 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
       }
     } else if (phase == PH_NORMAL) {
       N += tet(i) * d;
+      if (LOCAL_JACOBIAN) {
+        let dl = h.plocal - plocal;
+        let tt = tet(i);
+        jsum += mat3x3f(dl * tt.x, dl * tt.y, dl * tt.z);
+        jmean += dl;
+        jmin = min(jmin, dot(dl, dl));
+        jsame = jsame && h.mat == mat;
+      }
       i++;
       if (i >= 4u) {
         let l = length(N);
@@ -181,13 +192,27 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
     }
   }
 
+  // the one call into the material, before the debug views, so Normals shows the shading normal
+  let V = -rd;
+  let Nf = face_viewer(N, V);
+  var s = surface_default(Nf);
+  var Ns = Nf;
+  if (hit) {
+    var J = mat3x3f();
+    if (LOCAL_JACOBIAN) {
+      J = local_jacobian(jsum, jmean, jmin, neps, jsame);
+    }
+    s = eval_material(mat, ShadeInput(P, plocal, Nf, V, J));
+    Ns = face_viewer(shading_normal(s.normal, Nf), V);
+  }
+
   var c = vec3f(0.0);
   switch frame.region.w {
     case ${DebugView.STEPS}u: {
       c = heat(f32(iters) / f32(MAX_ITER));
     }
     case ${DebugView.NORMALS}u: {
-      c = select(vec3f(0.0), N * 0.5 + 0.5, hit);
+      c = select(vec3f(0.0), Ns * 0.5 + 0.5, hit);
     }
     case ${DebugView.MATERIAL}u: {
       c = select(vec3f(0.0), id_color(mat), hit);
@@ -200,7 +225,7 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
     }
     default: {
       if (hit) {
-        c = shade(P, N, rd, mat, plocal, shadow, occ);
+        c = shade(s, Ns, V, shadow, occ);
       } else if (frame.region.w == 0u) {
         c = sky_gradient(rd);
         if (in_sun(rd)) {

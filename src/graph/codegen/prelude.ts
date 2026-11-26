@@ -8,9 +8,14 @@ import { helperPrelude } from "../expr/index.js";
  * `scaled` says whether any node scales distances down. If none does, `near` always equals
  * `d`, and the combine operators leave out the work of keeping track of it: about 9% of an
  * evaluation and 16% of the compile time of a scene of smooth unions.
+ *
+ * `localJacobian` says whether any material's gradient reads ShadeInput.J. The kernels
+ * estimate J from their normal taps only when LOCAL_JACOBIAN is true (plan 0008).
  */
-export function prelude(scaled: boolean): string {
-  return `struct SdfHit {
+export function prelude(scaled: boolean, localJacobian = false): string {
+  return `const LOCAL_JACOBIAN = ${localJacobian};
+
+struct SdfHit {
   d: f32,
   // d before nodes scaled it down to keep it safe to march. Ambient occlusion needs it,
   // since a short d otherwise looks like something nearby.
@@ -24,6 +29,8 @@ struct ShadeInput {
   Plocal: vec3f,
   N: vec3f,
   V: vec3f,
+  // ∂Plocal/∂P: column k is how Plocal moves along world axis k. Zero where it isn't known.
+  J: mat3x3f,
 }
 
 struct Surface {
@@ -33,6 +40,8 @@ struct Surface {
   emission: vec3f,
   // reflectance of a non-metal facing the viewer, as a fraction of 8%
   specular: f32,
+  // the normal to shade with; the kernels sanitize it and fall back to the geometric one
+  normal: vec3f,
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
@@ -44,8 +53,8 @@ fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
   return SdfHit(d, d, 0u, p);
 }
 
-fn surface_default() -> Surface {
-  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5);
+fn surface_default(n: vec3f) -> Surface {
+  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n);
 }
 
 fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
@@ -55,6 +64,7 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
     mix(a.metallic, b.metallic, t),
     mix(a.emission, b.emission, t),
     mix(a.specular, b.specular, t),
+    mix(a.normal, b.normal, t),
   );
 }
 

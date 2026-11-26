@@ -6,7 +6,11 @@ import { nodegraph } from "../pathux_core.js";
 import type { Document } from "../core/document/document.js";
 import {
   CellsKind,
+  ImpBox,
   ImpDisplace,
+  ImpRepeat,
+  ImpTwist,
+  ShdBump,
   ImpExpr,
   ImpOutput,
   ImpPlane,
@@ -164,4 +168,39 @@ function patterns(): Document {
   return output(doc, add(g, new ImpTransform(), { shape: all, rotate: FACE_CAMERA }));
 }
 
-export const NOISE_BUILDERS: Record<string, () => Document> = { terrain, rocks, patterns };
+/**
+ * Bump maps (plan 0008). The stone is painted before its twist and its uneven scale, so its
+ * noise follows the shape and the bump goes through the local point's Jacobian. The floor's
+ * tiles are painted inside a Repeat, which makes a seam in the local point at every tile edge.
+ */
+function bumps(): Document {
+  const doc = emptyDocument();
+  doc.renderSettings.sunDirection.load([-0.55, 0.5, 0.65]);
+  const bump = (m: MaterialParts, height: Feed, distance: number) => {
+    const b = add(m.graph, new ShdBump(), { height, distance });
+    feed(m.graph, m.surface, { normal: b });
+  };
+
+  const stone = addMaterial(doc, "Bumpy stone", { baseColor: [0.45, 0.42, 0.38], roughness: 0.6 });
+  bump(stone, add(stone.graph, new TexNoise(), { scale: 7, detail: 4 }), 0.04);
+  const brass = addMaterial(doc, "Hammered brass", { baseColor: [0.9, 0.7, 0.35], metallic: 1, roughness: 0.25 });
+  bump(brass, [add(brass.graph, new TexCells(), { scale: 9, randomness: 1 }), "distance"], 0.015);
+  const tiles = addMaterial(doc, "Tiles", { baseColor: [0.6, 0.6, 0.62], roughness: 0.4 });
+  bump(tiles, add(tiles.graph, new TexNoise(), { kind: NoiseKind.SIMPLEX, scale: 10, detail: 3 }), 0.01);
+
+  const g = doc.implicitGraph;
+  const column = paint(g, add(g, new ImpBox(), { size: [0.3, 0.75, 0.3], rounding: 0.03 }), stone.material.id);
+  const twisted = add(g, new ImpTwist(), { shape: column, angle: 60, reach: 0.5 });
+  const stoneShape = add(g, new ImpTransform(), { shape: twisted, translate: [-0.5, -0.2, 0], scale: [1.3, 1, 0.8] });
+  const ball = add(g, new ImpTransform(), { shape: paint(g, add(g, new ImpSphere(), { radius: 0.45 }), brass.material.id), translate: [0.55, -0.5, 0.1] });
+  const tile = paint(g, add(g, new ImpBox(), { size: [0.23, 0.05, 0.23], rounding: 0.01 }), tiles.material.id);
+  const floor = add(g, new ImpTransform(), {
+    shape: add(g, new ImpRepeat(), { shape: tile, spacing: [0.5, 0, 0.5], count: [4, 0, 3], neighbors: false }),
+    translate: [0, -1.0, 0],
+    rotate: [0, 30, 0],
+  });
+  const all = add(g, new ImpUnion(), { a: floor, b: add(g, new ImpUnion(), { a: stoneShape, b: ball }) });
+  return output(doc, all);
+}
+
+export const NOISE_BUILDERS: Record<string, () => Document> = { terrain, rocks, patterns, bumps };

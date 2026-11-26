@@ -8,13 +8,23 @@ import { DUAL_COST, dualSize } from "../src/graph/codegen/dual.js";
 import { ShaderNode } from "../src/graph/nodes/shader/base.js";
 import { ScalarSocket, VectorSocket } from "../src/graph/sockets.js";
 import {
+  CellsKind,
   MathOp,
   MathOpKind,
   MathValue,
+  NoiseKind,
+  NoiseStyle,
+  ShdBump,
   ShdExpr,
   ShdGeometry,
   ShdOutput,
   ShdPrincipled,
+  TexCells,
+  TexEroded,
+  TexGabor,
+  TexNoise,
+  TexSparse,
+  TexWarp,
   VecSplit,
 } from "../src/graph/nodes/index.js";
 import { add, emptyDoc, errors, golden, link } from "./helpers.js";
@@ -236,7 +246,109 @@ describe("dual mode", () => {
         missing.push(c.graphDef().typeName);
       }
     }
-    // CLAUDENOTE: the noise nodes (plan 0009) get their analytic gradients in step 2 of plan 0008.
-    expect(missing.sort()).toEqual(["TexCells", "TexEroded", "TexGabor", "TexNoise", "TexSparse", "TexWarp"]);
+    expect(missing.sort()).toEqual([]);
+  });
+});
+
+/** A Bump of height into Principled's normal. */
+function bumped(height: (g: Graph) => [Node, string]) {
+  const { doc, g, surf } = shaderDoc();
+  const bump = add(g, new ShdBump());
+  const [src, key] = height(g);
+  link(g, src, key, bump, "height");
+  link(g, bump, "normal", surf, "normal");
+  return { doc, g, surf, bump };
+}
+
+describe("noise gradients and Bump", () => {
+  const noise = (cls: new () => Node, props: Record<string, number> = {}) => (g: Graph): [Node, string] => {
+    const n = add(g, new cls());
+    for (const [k, v] of Object.entries(props)) {
+      n.props[k].setValue(v);
+    }
+    return [n, Object.keys(n.outputs)[0]];
+  };
+
+  it("differentiates every noise node through its twin", () => {
+    const cases: [string, new () => Node, Record<string, number>][] = [
+      ["noise_gradient_fbm_grad(", TexNoise, {}],
+      ["noise_simplex_ridged_grad(", TexNoise, { kind: NoiseKind.SIMPLEX, style: NoiseStyle.RIDGED }],
+      ["noise_wavelet_turb_grad(", TexNoise, { kind: NoiseKind.WAVELET, style: NoiseStyle.TURBULENCE }],
+      ["noise_cells(", TexCells, { kind: CellsKind.F2_MINUS_F1 }],
+      ["noise_gabor_grad(", TexGabor, {}],
+      ["noise_sparse_grad(", TexSparse, {}],
+      ["noise_eroded_gradient_grad(", TexEroded, {}],
+    ];
+    for (const [fn, cls, props] of cases) {
+      const { doc } = bumped(noise(cls, props));
+      const scene = compileDocument(doc);
+      expect(errors(scene), fn).toEqual([]);
+      const body = material(scene.wgsl);
+      expect(body, fn).toContain(fn);
+      expect(body, fn).toContain("si.J");
+      expect(scene.wgsl, fn).toContain("const LOCAL_JACOBIAN = true;");
+    }
+  });
+
+  it("differentiates Warp, Strength included, into a noise's vector", () => {
+    const { doc, g } = bumped((g) => {
+      const warp = add(g, new TexWarp());
+      const n = add(g, new TexNoise());
+      link(g, warp, "vector", n, "vector");
+      return [n, "value"];
+    });
+    const geo = add(g, new ShdGeometry());
+    const split = add(g, new VecSplit());
+    link(g, geo, "position", split, "vector");
+    link(g, split, "y", g.nodes.find((n) => n instanceof TexWarp)!, "strength");
+    const scene = compileDocument(doc);
+    expect(errors(scene)).toEqual([]);
+    const body = material(scene.wgsl);
+    expect(body.match(/noise_gradient_fbm_grad\(/g)).toHaveLength(4);
+    expect(body).toContain("d3_add(");
+    golden("dual_noise", scene.wgsl);
+  });
+
+  it("warns when an input it treats as constant varies", () => {
+    const { doc, g } = bumped(noise(TexNoise));
+    const geo = add(g, new ShdGeometry());
+    const split = add(g, new VecSplit());
+    link(g, geo, "position", split, "vector");
+    link(g, split, "x", g.nodes.find((n) => n instanceof TexNoise)!, "roughness");
+    const warnings = compileDocument(doc).messages.filter((m) => m.warning).map((m) => m.message);
+    expect(warnings.some((w) => w.includes("ignores how Roughness changes"))).toBe(true);
+  });
+
+  it("estimates the Jacobian only when a gradient reads the local point", () => {
+    const { doc } = bumped((g) => {
+      const geo = add(g, new ShdGeometry());
+      const n = add(g, new TexNoise());
+      link(g, geo, "position", n, "vector");
+      return [n, "value"];
+    });
+    let scene = compileDocument(doc);
+    expect(scene.wgsl).toContain("const LOCAL_JACOBIAN = false;");
+    expect(material(scene.wgsl)).not.toContain("si.J");
+
+    // a plain local-point noise, with no gradient asked of it
+    const plain = shaderDoc();
+    link(plain.g, add(plain.g, new TexNoise()), "value", plain.surf, "roughness");
+    scene = compileDocument(plain.doc);
+    expect(scene.wgsl).toContain("const LOCAL_JACOBIAN = false;");
+    expect(scene.wgsl).not.toMatch(DUAL_WGSL);
+  });
+
+  it("bumps with the noise, and passes the plain normal without a height", () => {
+    const { doc } = bumped(noise(TexNoise));
+    const scene = compileDocument(doc);
+    golden("dual_bump", scene.wgsl);
+    expect(material(scene.wgsl)).toMatch(/Surface\([^\n]*, t\d+\)/);
+
+    const flat = shaderDoc();
+    const bump = add(flat.g, new ShdBump());
+    link(flat.g, bump, "normal", flat.surf, "normal");
+    const wgsl = compileDocument(flat.doc).wgsl;
+    expect(wgsl).not.toMatch(DUAL_WGSL);
+    expect(material(wgsl)).toContain("vec3f(0.0)");
   });
 });
