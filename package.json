@@ -2,6 +2,7 @@
   "name": "implicit-explorer",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Node-based editor and real-time renderer for ray-marched implicit surfaces",
   "main": "nwjs/window.html",
