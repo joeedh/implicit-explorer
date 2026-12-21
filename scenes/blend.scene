@@ -1,0 +1,12 @@
+// A box and a sphere, cut through and blended. The same scene as samples/blend.implicit.
+material clay = principled([0.75, 0.28, 0.12], roughness: 0.4);
+material inside "Cut" = principled([0.85, 0.75, 0.55], roughness: 0.6);
+material ground = principled([0.5, 0.52, 0.55], roughness: 0.8);
+
+let body = box(0.8).clip(sphere(1.05), 0.1).paint(clay);
+let hole = cylinder(0.42, 1.5).rotate([90, 0, 0]).paint(inside);
+let drop = sphere(0.4).at([0, 1.05, 0]).paint(clay);
+
+out body.cut(hole, 0.12)
+  .join(drop, 0.35)
+  .join(plane(-0.85).paint(ground), 0.3);

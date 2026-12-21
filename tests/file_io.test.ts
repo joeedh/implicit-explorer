@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { nodegraph } from "../src/pathux_core.js";
 import { Document } from "../src/core/document/document.js";
-import { FileIO, type FileApp, type FileHost, type UnsavedAnswer } from "../src/core/file/file_io.js";
+import { FileIO, type FileApp, type FileHost, type ShowRequest, type UnsavedAnswer } from "../src/core/file/file_io.js";
 import { readFile, writeFile, type FileContents } from "../src/core/file/file_format.js";
 
 class TestHost implements FileHost {
@@ -272,6 +273,126 @@ describe("replacing the document", () => {
     expect(calls).toBe(1);
     expect(host.log.at(-1)).toMatch(/an edit is still running/);
     expect(app.installs).toEqual([]);
+  });
+});
+
+describe("showing a document from a tool", () => {
+  /** A document from a scene; change what it holds with `make`. */
+  const request = (make: (d: Document) => void = () => {}, more: Partial<ShowRequest> = {}): ShowRequest => {
+    const d = Document.create();
+    make(d);
+    return { data: writeFile({ document: d }), name: "scene", key: "/s/scene.scene", named: [], force: false, ...more };
+  };
+  const settings = () => app.document.renderSettings;
+
+  it("opens it untitled, clean and without a dialog", async () => {
+    host.openPath = "/a.implicit";
+    host.disk.set("/a.implicit", writeFile({ document: Document.create() }));
+    await io.open();
+    host.log = [];
+    expect(await io.show(request())).toEqual({ shown: true, kept: [], overruled: [] });
+    expect([io.path, io.name, io.dirty]).toEqual([undefined, "scene", false]);
+    expect(host.log).toEqual([]);
+  });
+
+  it("moves the camera home the first time, and when the scene's home view changes", async () => {
+    await io.show(request());
+    await io.show(request());
+    await io.show(request((d) => (d.renderSettings.homeDistance = 3)));
+    await io.show(request((d) => (d.renderSettings.homeDistance = 3), { key: "/s/other.scene" }));
+    expect(app.installs.map((i) => i.resetCameras)).toEqual([true, false, true, true]);
+  });
+
+  it("refuses to replace changes, unless it's forced", async () => {
+    edit();
+    const r = await io.show(request());
+    expect(r).toEqual({ shown: false, reason: "Untitled has changes in the app that aren't saved", unsaved: true });
+    expect(app.installs).toEqual([]);
+    expect((await io.show(request(undefined, { force: true }))).shown).toBe(true);
+    edit();
+    expect((await io.show(request())).shown).toBe(false);
+  });
+
+  it("takes no notice of moved nodes, settings and undone edits in a document that came from here", async () => {
+    await io.show(request());
+    const graph = app.document.implicitGraph;
+    graph.nodes[0].pos[0] += 50;
+    const extra = new nodegraph.GroupNode();
+    graph.add(extra);
+    graph.remove(extra);
+    settings().exposure = 2;
+    expect(io.dirty).toBe(true);
+    expect((await io.show(request(undefined, { key: "/s/other.scene" }))).shown).toBe(true);
+  });
+
+  it("takes no notice of a node that was deleted and brought back", async () => {
+    await io.show(request());
+    const graph = app.document.implicitGraph;
+    const node = graph.nodes[0];
+    const links = graph.nodes.flatMap((n) => Object.values(n.inputs).flatMap((s) => s.edges.map((e) => [e, s] as const))).filter(([a, b]) => a.owningNode === node || b.owningNode === node);
+    graph.remove(node);
+    expect((await io.show(request())).shown).toBe(false);
+    graph.add(node);
+    links.forEach(([a, b]) => graph.connect(a, b));
+    expect(graph.nodes[0]).not.toBe(node);
+    expect((await io.show(request())).shown).toBe(true);
+  });
+
+  it("protects settings once the document has a file", async () => {
+    await io.show(request());
+    host.savePath = "/mine.implicit";
+    await io.saveAs();
+    expect(io.path).toBe("/mine.implicit");
+    settings().exposure = 2;
+    expect((await io.show(request(undefined, { key: "/s/other.scene" }))).shown).toBe(false);
+  });
+
+  it("gives a scene its settings back after another was shown", async () => {
+    await io.show(request());
+    settings().exposure = 2;
+    expect(await io.show(request(undefined, { key: "/s/other.scene" }))).toMatchObject({ kept: [] });
+    expect(settings().exposure).toBe(0);
+    expect(await io.show(request())).toMatchObject({ kept: ["exposure"] });
+    expect(settings().exposure).toBe(2);
+  });
+
+  it("only trusts that while the document is still open", async () => {
+    await io.show(request());
+    await io.newFile();
+    settings().exposure = 2;
+    expect((await io.show(request())).shown).toBe(false);
+  });
+
+  it("keeps settings changed in the app that the text doesn't set", async () => {
+    // 0.7 isn't the same number once it's been through a file
+    const text = (d: Document) => (d.renderSettings.sunAngle = 0.7);
+    await io.show(request(text));
+    settings().mode = 1;
+    settings().exposure = 2;
+    settings().skyColor[0] = 0.125;
+    const kept = ["mode", "exposure", "skyColor"].sort();
+    for (let i = 0; i < 2; i++) {
+      const r = await io.show(request(text));
+      expect(r).toMatchObject({ shown: true, overruled: [] });
+      expect([...(r as { kept: string[] }).kept].sort()).toEqual(kept);
+      expect([settings().mode, settings().exposure, settings().skyColor[0]]).toEqual([1, 2, 0.125]);
+    }
+    expect(await io.show(request((d) => (d.renderSettings.exposure = 1), { named: ["exposure"] }))).toMatchObject({ overruled: ["exposure"] });
+    expect(settings().exposure).toBe(1);
+  });
+
+  it("goes back to the default when a line is deleted from the text", async () => {
+    await io.show(request((d) => (d.renderSettings.exposure = 1), { named: ["exposure"] }));
+    expect(await io.show(request())).toEqual({ shown: true, kept: [], overruled: [] });
+    expect(settings().exposure).toBe(0);
+  });
+
+  it("says why it can't, and reports nothing in the app", async () => {
+    expect(await io.show(request(undefined, { data: new Uint8Array(20) }))).toMatchObject({ shown: false, unsaved: false });
+    host.during = () => new Promise(() => {});
+    void io.open();
+    expect(await io.show(request())).toMatchObject({ shown: false, reason: "The app is busy with a dialog or another file" });
+    expect(host.log.filter((l) => l.startsWith("error"))).toEqual([]);
   });
 });
 

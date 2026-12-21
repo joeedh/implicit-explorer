@@ -202,6 +202,8 @@ describe("codegen", () => {
 
     const scene = compileDocument(doc);
     expect(errors(scene)).toEqual([]);
+    // the nested copy isn't bound to a definition itself, which isn't a problem
+    expect(scene.messages).toEqual([]);
     const slot = scene.slots.find((s) => s.key === "in:radius")!;
     const innerDefSphere = [...inner.def.subgraph.nodes].find((n) => n instanceof ImpSphere)!;
     innerDefSphere.inputs.radius.defaultProp.setValue(42);

@@ -1,6 +1,6 @@
 # Plan 0012: A text language for scenes
 
-Status: pressure tested and revised (see the end); the app section needs a second test before phase 3. Not implemented.
+Status: done. All three phases were pressure tested and revised first (see the end).
 
 ## Goal
 
@@ -56,7 +56,7 @@ This is the `tower` sample, about 20 lines of TypeScript today.
 | `fn name(params) = expr;` or `{ ... }` | expanded in place, leaves no trace in the document |
 | `render { key: value, ... }` | render settings, by their `RenderSettings` field names |
 | `import a, b from "file.scene";` | groups, fns, materials and constants of another scene |
-| `use name from "file.implicit";` | a group made in the app and saved in a file (phase 3) |
+| `use name, other as mine from "file.implicit";` | groups made in the app and saved in a file |
 | `out shape;` | the shape to draw; exactly one |
 
 - Names must be defined before they're used, which also rules out recursion.
@@ -159,6 +159,13 @@ out mushroom(height: 1.5, cap: 0.62).at([0.15, -1, -0.35]) + mushroom(capMateria
 - A loop count can't depend on a parameter, because the group is compiled once.
 - If an import brings in a group whose name is taken, it's stored as `file.name`. `GroupStore.save` would
   silently replace the first one. An import also brings the groups and materials it uses.
+- `use` copies a group out of a saved file, with the groups and materials it needs.
+  - The app names groups `implicit_group_1` and can't rename them, so `as` gives them a name. A ref that isn't an
+    identifier goes in quotes.
+  - Arguments are the group's inputs by their keys, then its exposed settings. A setting with a label is named after it
+    ("Cap material" is `capMaterial`), and the others after their property.
+  - Material ids are changed to the scene's, inside nested instances too. An unknown id means the file's first
+    material, as in the app.
 - Implicit and shader groups share one set of names, because `GroupStore` finds them by ref alone.
 - **Inputs and settings differ.** Some node values are inputs, which can be linked. Others are settings
   (properties), which can't: `material`, `rotate`, `scale`, `spacing`, `count`, `reach`, `kind`.
@@ -204,23 +211,27 @@ out mushroom(height: 1.5, cap: 0.62).at([0.15, -1, -0.35]) + mushroom(capMateria
 | Command | Does | Needs the app |
 |---|---|---|
 | `check` | compiles to WGSL, prints messages and the scene's size | no |
-| `run` | `check`, then shows it in the app | yes |
-| `shot` | `run`, then writes an image once the render is done | yes |
 | `save out.implicit` | writes the file | no |
-| `probe x,y,z ...` | distance and material at points | yes |
 | `functions [name]` | lists the language's functions and arguments, with the nodes' own descriptions | no |
+| `shot` | draws the scene into an image, off screen | yes |
+| `run` | `check`, then opens it in the app for the user | yes |
+| `probe x,y,z ...` | distance and material at points | yes |
 
-Options for `shot`, which can be combined:
+- **Only `run` changes what's open in the app.** `shot` and `probe` work on a document of their own.
+- `--set name=value` gives a top-level `let` of the scene itself another value, in every command that takes a scene.
+  The value is an expression.
 
-- `--views front,side,top,home`: several cameras in one labelled image.
-- `--view normals|steps|...`: any of the renderer's debug views.
-- `--only name` or `--only "mushroom(height: 1.5)"`: draws one binding or one call.
-- `--section x=0`: cuts the scene with a plane, to show the inside. It's an Intersect with a Plane around
-  the output, so the renderer needs nothing new.
-- The scene is built and shown once for each `--only`, `--section` and sweep value, and the whole scene is shown
-  again at the end. `--only` and `--section` build shaders both ways, since the cache keeps only the scenes in
-  use. Sweeping a value usually doesn't.
-- `--set name=value` overrides a constant, and `--sweep name=a,b,c` makes one picture for each value.
+Options for `shot`, which can be combined. There's one picture for each combination, all in one labelled image:
+
+- `--views front,side,home,30/20`: cameras around the home view's target, at its distance. `--zoom` and `--target` change those.
+- `--debug normals,steps`: the renderer's debug views.
+- `--only name` or `--only "mushroom(height: 1.5)"`: draws one shape, or an expression of the scene's names. It can
+  be given several times. "Never used" warnings are left out then.
+- `--section x=0`: cuts the scene with a plane, and paints the cut. It's an Intersect with a Plane around the output,
+  so the renderer needs nothing new. The half away from the first camera stays; `x<0` or `x>0` picks one.
+- `--sweep name=a,b,c`: a picture for each value. Every variant is compiled before the app draws any.
+- `--path` and `--samples`: path tracing has to be asked for, with 64 samples unless it's told otherwise. A scene's own
+  settings can take minutes: `elf` asks for 512 samples.
 
 Messages:
 
@@ -234,30 +245,43 @@ Messages:
 
 ## Putting a scene in the app
 
-- The tool sends the bytes of an `.implicit` file without a screen to `_debug.scene.show(name, bytes)`.
-- **Every run is the same operation:** a new method of `FileIO` that installs the document as an untitled one
-  with the scene's name, and never opens a dialog.
-  - `path` is cleared each time, so Ctrl+S can't write a scene over the file that was open before.
+The tool calls `_debug.scene` in the app over CDP: `src/core/scene_tool.ts`. Documents go in as the bytes of an
+`.implicit` file.
+
+**Pictures (`shot`)** come from `src/render/offscreen.ts`:
+
+- It has its own `SceneManager`, `RenderView`s, canvases and render settings, on the app's GPU device. So the open
+  document, its cameras, its samples and unsaved changes don't matter, and nothing has to be put back if the tool is killed.
+- Its loop doesn't use animation frames, which stop in a hidden window and slow down in a minimized one. It goes
+  on when the GPU finishes a submit or a pipeline is built.
+- It fails when the device is lost, or an error scope catches something. The views count samples on the CPU, so
+  they would finish with a black picture.
+- It knows when a picture is done, because it steps the views itself: the live pipeline has the document's hash
+  and the right kernel, and every view has all its samples and is denoised.
+- Pictures of one scene render together. A newer request stops an older one, and each has a deadline.
+- A scene that can't be drawn gives its messages, never a picture. A failed build is tried again the next time.
+
+**Opening a scene (`run`)** is `FileIO.show`:
+
+- It installs the document as an untitled one with the scene's name, and never opens a dialog. If it can't, it says why.
+  - `path` is cleared, so Ctrl+S can't write a scene over the file that was open before.
   - The baseline is taken after installing, so a scene that was only run doesn't count as unsaved.
-  - The first run puts the camera at the scene's home view. Later runs of that scene leave it alone.
   - The undo stack is reset, as when opening a file. The text is the history of a scene.
-- **It refuses rather than lose work.** The app remembers the scene's name and the document it installed.
-  - If that document is still open, it's compared with what was installed, leaving out node positions and
-    render settings. A difference means it was edited in the node editor.
-  - If another document is open, `files.dirty` decides.
-  - `--force` goes ahead, and first writes the open document to `<scene>.replaced.implicit` next to the scene,
-    or the next free number.
-- **Render settings changed in the app carry over.** A setting carries over if it differs from what the text gave
-  last time and the text doesn't name it now. So switching to Path Trace lasts, and deleting a line from
-  `render { }` goes back to the default. The tool lists the settings that carried over, because `save` doesn't
-  include them. If the text names a setting that was changed in the app, the text wins and the tool says so.
-- **Knowing when a picture is ready.** Replacing the document doesn't wake the renderer, and until the new shader
-  is built it keeps drawing the old scene.
-  - `show` calls `kick()`. `shot` then waits for a newer `compileSerial`, for the live pipeline's hash to equal
-    the scene's hash, and for the view to have all its samples.
-  - A failed build or a scene over the size limit is an error with its messages, never a picture.
-- `shot` changes the camera and debug view. The app remembers the originals, the tool restores them when it ends or
-  fails, and the next run restores them if the tool was killed halfway.
+- **It refuses rather than lose work:** whenever there are unsaved changes, with one exception. In a document that came
+  from the tool and has no file, changes to the render settings and the layout don't count.
+  - What does count is a difference in `documentContent`: without render settings, node positions, id counters and the
+    order of the nodes. An undone edit leaves those last two changed, and replaces the `Document` object.
+  - When another scene takes its place, the settings are kept until the first one is run again.
+  - `--force` goes ahead, and the tool first writes the open document to `<scene>.replaced.implicit` next to the
+    scene, or the next free number.
+- **Running the same file again** (by its full path) keeps what was changed in the app:
+  - The camera stays, unless the text's home view changed.
+  - A render setting that differs from what the text gave last time stays, if the text doesn't set it now. So switching to
+    Path Trace lasts, and deleting a line from `render { }` goes back to the default. The tool lists these settings.
+  - If the text sets one that was changed in the app, the text wins and the tool says so.
+  - The values are compared as the app read them. The file holds 32-bit floats, so 0.7 comes back as another number.
+
+**An app that's older than the tool** has another hash for the same document. `shot` refuses then, and `run` warns.
 
 ## Code
 
@@ -270,9 +294,11 @@ src/scene_lang/
   eval.ts       runs the program: constants, loops, fn calls
   fields.ts     field expressions to Expression nodes
   groups.ts     group definitions and calls
+  use.ts        groups from files of the app's
   build.ts      buildScene(source, host) -> { document, sourceMap, messages }
 src/graph/build.ts   add, feed and layout, moved from src/samples/builder.ts
-tools/scene.mjs, tools/app_render.mjs   the latter shares waiting and screenshots with smoke_samples.mjs
+tools/scene.mjs, scene_args.mjs, scene_app.mjs   the command line, its options, and the app's side of CDP
+src/core/scene_tool.ts, src/render/offscreen.ts, src/render/probe.ts   what the app does for it
 docs/scene-language.md   the guide, with the function list generated from the nodes
 scenes/*.scene
 ```
@@ -297,7 +323,7 @@ scenes/*.scene
 2. **Fields and groups.** Expression lowering, `field`, `mirror`, `group`, `shader group`, `import`.
    - The Mirror node and the `warnUnresolved` fix.
    - Port `gyroid`, with the same hash. `materials` and `groups` use Math nodes where the language makes
-     Expressions, so their hashes differ. Compare those by image, in phase 3.
+     Expressions, so their hashes differ. They weren't ported.
 3. **The loop.** `run`, `shot` with its options, `probe`, `use`.
 4. **Later, if wanted:** export from a graph to text, writing slider edits back to literals, a text panel.
 
@@ -313,8 +339,32 @@ scenes/*.scene
   errors for math on a setting, for passing one on and for a loop count; a shape from outside; clashing imports.
 - A field's bound comes out the same as for the hand-built nodes, with no steepness warning.
 - `tests/file_io.test.ts`: the new method clears the path, sets the baseline and never asks.
-- By hand in the app: first and later runs, a run over another file, the refusals, settings that carry over, a
-  scene that doesn't compile, and a value edit that doesn't build a shader.
+- `tests/scene_lang_tool.test.ts`: `use`, `--set`, `--only`, `--section`. `tests/offscreen_sim.test.ts`: pictures on the fake GPU.
+- By hand in the app: first and later runs, a run over another file, the refusals, settings that carry over, pictures in a
+  minimized and a hidden window, and while a dialog is open.
+
+## What phase 1 changed
+
+- `tower`, `blend`, `colonnade` and `elf` in `scenes/` have the same hash and parameters as their samples.
+- `join` takes any number of shapes and loops, like `union`.
+- A node's output can already be linked without math: `displace(noise(p))`, `cells(p).cell`, `[p.x, 0, 0]`. The last
+  uses Combine and Separate XYZ, which have no slope bound, so Displace warns. Phase 2 should make an Expression
+  of it.
+- `p` in a material is an error, although a noise there would read `Plocal` by itself.
+- "Never used" warnings only appear when there are no errors, since they'd mostly follow from them.
+
+## What phase 2 changed
+
+- `gyroid` has the same hash and parameters as its sample. `scenes/mushrooms.scene` imports a group from
+  `scenes/mushroom.scene`, and rendered correctly in the app in both modes.
+- An unnamed constant is a literal, and a named one an input. Loop variables and `fn` parameters count as names.
+- Shapes can be called in any field, and not only inside `field`. Displace can't bound them, so it warns.
+- Vectors can have two to four numbers, since `p.xz` is so common in distance functions.
+- A group's parameter can also fill a choice or a switch, with a default that's text or `true` or `false`.
+- `file.name` is only for imports. A group of the scene itself always keeps its own name.
+- An imported file's materials are added when something uses them, and never otherwise.
+- GroupDef has no description, so a group's `///` comment goes on its outputs.
+- Mirror passed `tools/lipschitz_check.mjs`, with a slope of at most 1.0000.
 
 ## Pressure test (fresh subagent, headless; the app wasn't used)
 
@@ -342,8 +392,54 @@ Claims that broke, and what changed:
 | Derived names don't collide | Output and Expression exist in both graphs; lets could hit built-ins | names per graph; lets are renamed |
 | Groups need nothing special | outside shapes can't be linked; imports could replace a group; nested groups warn falsely | see Groups and Code |
 
-Not verified:
+The app section was rewritten after this test, so it got its own.
 
-- Everything that needs the running app, above all the timing of `shot`.
-- "Putting a scene in the app" was rewritten after this test, so the new design hasn't been tested itself. Give it
-  its own pressure test before phase 3. Phases 1 and 2 don't depend on it.
+## Second pressure test, before phase 3 (fresh subagent, in the running app)
+
+Claims that survived:
+
+- The compiler and the app get the same hash for the same scene, and a value edit builds no shader.
+- Only `kick()` wakes the renderer. Running a scene twice doesn't count as unsaved.
+- `probe` needs nothing installed. Oversized scenes and failed builds show up in `SceneManager.messages()`.
+
+Claims that broke, and what changed:
+
+| Claim | What was wrong | Change |
+|---|---|---|
+| `shot` waits for `compileSerial`, the hash and all samples | in 4 of 7 first runs that was true while the view still had the old scene's samples; path tracing and the denoiser weren't covered | `shot` renders off screen and steps the views itself |
+| `shot` borrows the camera and debug view, and restores them | a killed tool leaves them changed; a hidden window never gives a screenshot, a minimized one gives a broken one | the same |
+| `shot` uses the scene's render settings | path tracing `elf` takes minutes | the preview, unless `--path` is given |
+| A difference from what was installed means an edit | an undone edit leaves `idgen` changed, and undo replaces the `Document` | `documentContent` |
+| `files.dirty` decides about another scene | switching to Path Trace made it refuse | content decides for a document that came from the tool and has no file |
+| Carried-over settings compare with the text | 32-bit floats made every one look changed | they compare with what the app read |
+| A method that never opens a dialog is enough | a busy app or bad data gave a plain `false` | `show` returns the reason |
+| `--section x=0` shows the inside | from the home view it showed the outside | the half away from the camera stays; the cut has its own material |
+| `use name from` | the app's group names, materials, nested groups and exposed settings had no rules | see Groups |
+| The scene is known by its name | two folders can have one of the same name | its full path |
+
+Known and left as they are:
+
+- Every run frames the node editors anew, besides what "Why rebuilding is enough" lists.
+- `--set` can't change an import's constants or a group's parameters.
+
+## Third test, of the finished phase 3 (fresh subagent, in the running app)
+
+It tried to break the tool by using it. What it found, all fixed:
+
+| What went wrong | Cause | Fix |
+|---|---|---|
+| `use leg as foot` drew the wrong shape without a message, when `leg` contains a `foot` | the copier told the group that was asked for by its name | it's told by its ref, and a taken name is never given twice |
+| `shot` wrote a black picture and reported success after a device loss or a failed buffer | nothing looked at the device | see Pictures |
+| `run` dropped changed settings of a scene that had been saved as a file | every document from the tool had the exception | only one without a file has it |
+| `--sweep` over a home setting drew the same view each time | the cameras came from the scene without the sweep | each variant has its own cameras and cut |
+| `run` refused after a deleted node was brought back by undo | undo puts it at the end of the list | the order doesn't count |
+| Stack traces for an unwritable file, a huge sheet, and the app closing during a shot | | messages |
+
+It also found names like `constructor` accepted as views, labels in other alphabets giving bad argument names, and
+warnings about unknown classes from `use`.
+
+What held up: 90 shots in a row without growth in memory, two shots at once, a killed tool, shots while the app is path
+tracing, odd paths, the distances and materials of `probe`, and `use` with nested groups, overrides and shader groups.
+
+Not tested: running out of GPU memory for real (a refused allocation was simulated), Ctrl+C on the tool, undoing the
+creation of a group before running again, and the image comparison of ports of `materials` and `groups`.

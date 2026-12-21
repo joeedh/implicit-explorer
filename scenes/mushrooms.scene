@@ -1,0 +1,18 @@
+// Mushrooms on a mossy ground, from a group in another file.
+import mushroom from "mushroom.scene";
+
+material brown = principled([0.36, 0.2, 0.09], roughness: 0.5);
+material moss = principled({
+  let clumps = noise(Plocal, scale: 6, detail: 4);
+  mix([0.05, 0.1, 0.02], [0.2, 0.3, 0.08], smoothstep(0.3, 0.7, clumps))
+}, roughness: 1);
+
+let bumps = 0.12;
+let ground = plane().displace(bumps * noise(p * [1, 0, 1], scale: 1.2) - 0.06).paint(moss);
+
+let planted = union(
+  mushroom(height: 1.5, cap: 0.62).at([0.15, 0, -0.35], rotate: [0, 0, 4]),
+  mushroom(0.75, 0.42, brown).at([-0.65, 0, 0.4], rotate: [0, 0, 12]),
+  mushroom(0.5, 0.3).at([0.6, 0, 0.55], rotate: [0, 0, -10]));
+
+out planted.join(ground, 0.12).at([0, -1, 0]);

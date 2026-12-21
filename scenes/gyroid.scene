@@ -1,0 +1,17 @@
+// A gyroid shell inside a ball, from a distance function written by hand.
+material shell = principled({
+  let r = length(Plocal) / 1.25;
+  mix([0.9, 0.35, 0.15], [0.1, 0.35, 0.6], smoothstep(0.35, 1.0, r))
+}, roughness: 0.35);
+
+let cells = 5;
+let thickness = 0.05;
+
+// its gradient is at most sqrt(3) long
+let gyroid = field(lipschitz: 1.75) {
+  let q = p * cells;
+  let wave = dot(sin(q), cos(q.yzx)) / cells;
+  max(abs(wave) - thickness, length(p) - 1.25)
+};
+
+out gyroid.paint(shell);

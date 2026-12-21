@@ -1,4 +1,4 @@
-import { BoolProperty, FloatProperty, Vec3Property, nodegraph } from "../../../pathux_core.js";
+import { BoolProperty, EnumProperty, FloatProperty, Vec3Property, nodegraph } from "../../../pathux_core.js";
 import type { EmitContext, EmitOutputs } from "../../codegen/context.js";
 import { ScalarSocket, SdfSocket, VectorSocket } from "../../sockets.js";
 import { ImplicitNode } from "./base.js";
@@ -159,6 +159,37 @@ export class ImpRepeat extends ImplicitNode {
   }
 }
 nodegraph.registerNodeType(ImpRepeat);
+
+export enum MirrorAxis {
+  X,
+  Y,
+  Z,
+}
+
+export class ImpMirror extends ImplicitNode {
+  static override graphDef(): nodegraph.NodeDef {
+    return {
+      typeName: "ImpMirror",
+      uiName: "Mirror",
+      description: "Adds a shape's mirror image, for the cost of the shape alone. The part on the negative side of the mirror is replaced",
+      inputs: { shape: new SdfSocket("in", { uiName: "Shape", description: "The shape to mirror. Only its part on the positive side of the axis is used" }) },
+      outputs: { shape: new SdfSocket("out", { uiName: "Shape", description: "The shape and its mirror image" }) },
+      props: {
+        axis: new EnumProperty(MirrorAxis.X, { X: MirrorAxis.X, Y: MirrorAxis.Y, Z: MirrorAxis.Z })
+          .setUIName("Axis")
+          .setDescription("The axis to mirror along. The mirror goes through the origin, at a right angle to it"),
+      },
+    };
+  }
+
+  /** Folding space never moves two points further apart, so the distance needs no scaling. */
+  override emit(ctx: EmitContext): EmitOutputs {
+    const axis = ctx.constant("axis") as MirrorAxis;
+    const parts = ["x", "y", "z"].map((c, i) => (i === axis ? `abs(${ctx.p}.${c})` : `${ctx.p}.${c}`));
+    return { shape: ctx.sdfAt("shape", ctx.temp(`vec3f(${parts.join(", ")})`)) };
+  }
+}
+nodegraph.registerNodeType(ImpMirror);
 
 export class ImpTwist extends ImplicitNode {
   static override graphDef(): nodegraph.NodeDef {

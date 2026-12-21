@@ -1,0 +1,54 @@
+// The bust of an elf, in metres, centered on the head. The same scene as samples/elf.implicit.
+render {
+  mode: "pathTrace", targetSamples: 512, maxBounces: 5,
+  sunStrength: 4, sunAngle: 2, sunDirection: [0.9, 0.3, 0.55],
+  skyStrength: 0.9,
+  homeDistance: 1,
+}
+
+// Skin: light travels millimetres between scatterings, with red the furthest.
+material skin = principled([0.86, 0.58, 0.47], roughness: 0.42, subsurface: 0.9, subsurfaceRadius: [0.01, 0.004, 0.0025]);
+material lips = principled([0.62, 0.22, 0.26], roughness: 0.35, subsurface: 0.8, subsurfaceRadius: [0.006, 0.0025, 0.002]);
+material hair = principled([0.78, 0.68, 0.42], roughness: 0.4);
+material eyeball = principled([0.9, 0.9, 0.87], roughness: 0.12);
+material iris = principled([0.12, 0.5, 0.25], roughness: 0.15);
+material pupil = principled([0.01, 0.01, 0.01], roughness: 0.1);
+material table = principled([0.32, 0.22, 0.15], roughness: 0.6);
+material tunic = principled([0.12, 0.3, 0.2], roughness: 0.8);
+
+fn ball(radius, center) = sphere(radius).at(center);
+
+// the face, built up from spheres, with the eye sockets cut out
+let head = ball(0.088, [0, 0.02, -0.006])
+  .join(ball(0.062, [0, -0.04, 0.028]), 0.05)                                    // jaw
+  .join(ball(0.028, [0, -0.088, 0.058]), 0.035)                                  // chin
+  .join(union(for x in [1, -1]: ball(0.03, [0.045 * x, -0.02, 0.058])), 0.04)    // cheeks
+  .join(ball(0.02, [0, -0.02, 0.09]), 0.035)                                     // nose
+  .join(ball(0.014, [0, 0, 0.086]), 0.035)
+  .join(capsule(0.03, 0.008).at([0, 0.026, 0.08], rotate: [0, 0, 90]), 0.025)    // brow
+  .cut(union(for x in [1, -1]: ball(0.0145, [0.034 * x, 0.004, 0.091])), 0.01)
+  .join(cylinder(0.043, 0.06).at([0, -0.16, -0.012]), 0.05);                     // neck
+
+// Ears: a pointed leaf 12 cm long and 5 mm thick, where two wide discs overlap.
+// Turned to point up, out and back.
+fn disc() = cylinder(0.1355, 0.0025, rounding: 0.002);
+let leaf = disc().at([0.1215, 0, 0]) & disc().at([-0.1215, 0, 0]);
+let ears = union(for x in [1, -1]: leaf.at([0.1 * x, 0.03, -0.04], rotate: [-125, 0, -30 * x]));
+
+let mouth = capsule(0.016, 0.0065).at([0, -0.058, 0.09], rotate: [0, 0, 90]);
+fn eyes(radius, z, look) = union(for x in [1, -1]: ball(radius, [0.034 * x, 0.004, z]).paint(look));
+
+let cap = ball(0.1, [0, 0.025, -0.012]).cut(ball(0.1, [0, -0.03, 0.06]), 0.01);
+let locks = union(for x in [1, -1]: capsule(0.12, 0.03).at([0.062 * x, -0.12, -0.08], rotate: [8, 0, 6 * x]));
+
+let bust = head.join(ears, 0.012).paint(skin)
+  + mouth.paint(lips)
+  + eyes(0.0125, 0.079, eyeball)
+  + eyes(0.0068, 0.0855, iris)
+  + eyes(0.0035, 0.0905, pupil)
+  + cap.join(locks, 0.03).paint(hair)
+  + box([0.15, 0.035, 0.07], rounding: 0.035).at([0, -0.205, -0.01]).paint(tunic)
+  + box([0.13, 0.1, 0.065], rounding: 0.03).at([0, -0.3, -0.01]).paint(tunic);
+
+// the home view's camera stands at a yaw of -40 degrees
+out bust.rotate([0, -40, 0]) + plane(-0.27).paint(table);

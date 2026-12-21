@@ -1,5 +1,7 @@
 import { Document } from "../document/document.js";
+import { RenderSettings } from "../document/render_settings.js";
 import { FILE_VERSION, formatVersion, versionToInt } from "../version.js";
+import { documentContent, sameBytes } from "./content.js";
 import { FILE_EXT, type FileContents } from "./file_format.js";
 import { snapshotDocument } from "./snapshot.js";
 
@@ -39,6 +41,59 @@ export interface FileApp {
   install(contents: FileContents, resetCameras: boolean): void;
 }
 
+/** A document that a tool puts in the app (docs/plans/0012-scene-language.md, Putting a scene in the app). */
+export interface ShowRequest {
+  data: Uint8Array;
+  /** What it's called until it's saved. */
+  name: string;
+  /** The path of the text it's made from. Showing the same one again keeps the camera and settings changed in the app. */
+  key: string;
+  /** The render settings that the text sets. */
+  named: string[];
+  /** Replace a document with unsaved changes. */
+  force: boolean;
+}
+
+export type ShowResult =
+  | {
+      shown: true;
+      /** Render settings that keep the value they were given in the app. */
+      kept: string[];
+      /** Those that were changed in the app, but which the text sets too. */
+      overruled: string[];
+    }
+  /** `unsaved` when force would help. */
+  | { shown: false; reason: string; unsaved: boolean };
+
+/** The document that a tool put in the app last, while it's still the open one. */
+interface Shown {
+  key: string;
+  content: Uint8Array;
+  /** The render settings as the text gave them, before any were kept from the app. */
+  settings: RenderSettings;
+}
+
+/** The render settings a scene had when another took its place. */
+interface PastSettings {
+  /** As the text gave them. */
+  text: RenderSettings;
+  /** As they were in the app. */
+  app: RenderSettings;
+}
+
+const HOME: readonly string[] = ["homeTarget", "homeDistance", "homeYaw", "homePitch"];
+
+type Fields = Record<string, unknown>;
+
+/** Whether two render settings hold the same value under a name. */
+function sameSetting(a: RenderSettings, b: RenderSettings, name: string): boolean {
+  const plain = (rs: RenderSettings) => {
+    const v = (rs as unknown as Fields)[name];
+    return typeof v === "object" ? Array.from(v as ArrayLike<number>).join() : v;
+  };
+  return plain(a) === plain(b);
+}
+
 /** Thrown through an operation when the user cancels it while it waits. */
 class Cancelled extends Error {}
 
@@ -59,6 +114,9 @@ export class FileIO {
   private running = false;
   private cancel: (() => void) | undefined;
   private cancelled: Promise<never> | undefined;
+  private shown: Shown | undefined;
+  /** By the scenes' keys. */
+  private readonly past = new Map<string, PastSettings>();
 
   constructor(
     private readonly app: FileApp,
@@ -88,8 +146,7 @@ export class FileIO {
 
   /** Whether there are changes that the last save, open or new doesn't have. */
   get dirty(): boolean {
-    const now = FileIO.key(this.app.document);
-    return now.length !== this.baseline.length || now.some((b, i) => b !== this.baseline[i]);
+    return !sameBytes(FileIO.key(this.app.document), this.baseline);
   }
 
   newFile(): Promise<boolean> {
@@ -135,6 +192,61 @@ export class FileIO {
       await this.install({ ...contents, screen: undefined }, { name, resetCameras: true });
       return true;
     });
+  }
+
+  /**
+   * Opens a document from a tool, without a dialog. It's refused while there are unsaved changes, unless
+   * they're only to the render settings or the layout of a document that came from here and has no file.
+   * Those settings come back when the same scene does.
+   */
+  async show({ data, name, key, named, force }: ShowRequest): Promise<ShowResult> {
+    const refuse = (reason: string, unsaved = false): ShowResult => ({ shown: false, reason, unsaved });
+    let result = refuse("The app is busy with a dialog or another file");
+    await this.run("show the scene", async () => {
+      try {
+        const contents = this.app.parse(data);
+        await this.wait(this.app.quiet());
+        const { shown } = this;
+        const own = shown !== undefined && this.path === undefined;
+        const edited = this.dirty && !(own && sameBytes(documentContent(this.app.document), shown.content));
+        if (edited && !force) {
+          result = refuse(`${this.name} has changes in the app that aren't saved`, true);
+          return false;
+        }
+
+        const rs = contents.document!.renderSettings;
+        const settings = rs.copy();
+        if (shown !== undefined) {
+          this.past.set(shown.key, { text: shown.settings, app: this.app.document.renderSettings.copy() });
+        }
+        const past = this.past.get(key);
+        this.past.delete(key);
+        const kept: string[] = [];
+        const overruled: string[] = [];
+        if (past !== undefined) {
+          const { text, app } = past;
+          for (const s of Object.keys(rs).filter((x) => !sameSetting(app, text, x))) {
+            if (named.includes(s)) {
+              if (!sameSetting(app, rs, s)) {
+                overruled.push(s);
+              }
+            } else {
+              (rs as unknown as Fields)[s] = (app as unknown as Fields)[s];
+              kept.push(s);
+            }
+          }
+        }
+        const moved = shown?.key !== key || HOME.some((s) => !sameSetting(settings, shown.settings, s));
+        await this.install({ ...contents, screen: undefined }, { name, resetCameras: moved });
+        this.shown = { key, content: documentContent(this.app.document), settings };
+        result = { shown: true, kept, overruled };
+        return true;
+      } catch (e) {
+        result = refuse(e instanceof Cancelled ? "It was cancelled in the app" : (e as Error).message);
+        return false;
+      }
+    });
+    return result;
   }
 
   save(): Promise<boolean> {
@@ -252,6 +364,7 @@ export class FileIO {
     await this.wait(doc.resolveGroups());
     await this.wait(this.app.quiet());
     this.app.install(contents, opts.resetCameras ?? false);
+    this.shown = undefined;
     this.path = opts.path;
     this.untitledName = opts.name ?? UNTITLED;
     this.baseline = FileIO.key(doc);

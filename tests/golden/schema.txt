@@ -1060,6 +1060,17 @@ inputs : array(abstract(pathux.NodeSocketBase));
 outputs : array(abstract(pathux.NodeSocketBase));
 VERSION : int;
 }
+graph.ImpMirror id=595902081 {
+id : string;
+label : optional(string);
+pos : vec2;
+size : vec2;
+typeVersion : int;
+props : array(abstract(ToolProperty));
+inputs : array(abstract(pathux.NodeSocketBase));
+outputs : array(abstract(pathux.NodeSocketBase));
+VERSION : int;
+}
 graph.ImpTwist id=1248997323 {
 id : string;
 label : optional(string);

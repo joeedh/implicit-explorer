@@ -1,0 +1,39 @@
+// A lighthouse on a rock in the sea. The tower is a distance function written by hand.
+material white = principled([0.85, 0.84, 0.8], roughness: 0.5);
+material red = principled(#b3231c, roughness: 0.4);
+material rock = principled(mix([0.03, 0.028, 0.026], [0.13, 0.115, 0.09], smoothstep(0.55, 0.95, N.y)), roughness: 0.95);
+material sea = principled([0.02, 0.09, 0.13], roughness: 0.08);
+material glow = principled([1, 0.8, 0.4], emission: [1, 0.72, 0.3], emissionStrength: 5);
+material iron = principled([0.05, 0.05, 0.06], roughness: 0.5);
+
+let height = 2.2;
+let foot = 0.42;
+let top = 0.26;
+
+/// A round tower that gets narrower toward the top, standing on the origin
+fn taper(h, low, high) = field(lipschitz: sqrt(1 + pow((low - high) / h, 2))) {
+  let t = clamp(p.y / h, 0, 1);
+  let side = length(p.xz) - mix(low, high, t);
+  max(side, abs(p.y - h / 2) - h / 2)
+};
+
+let bands = 5;
+let step = height / bands;
+let stripes = union(for i in range(1, bands, 2): cylinder(1, step / 2).at([0, (i + 0.5) * step, 0]));
+let shaft = taper(height, foot, top);
+let tower = shaft.paint(white) + (taper(height, foot + 0.004, top + 0.004) & stripes).paint(red);
+
+let deck = cylinder(top + 0.12, 0.03);
+let posts = union(for i in range(12): cylinder(0.008, 0.08).at([(top + 0.1) * cos(i * pi / 6), 0.1, (top + 0.1) * sin(i * pi / 6)]));
+let rail = torus(top + 0.1, 0.01).at([0, 0.18, 0]);
+let lamp = cylinder(0.12, 0.14).at([0, 0.18, 0]).paint(glow);
+let roof = taper(0.22, 0.24, 0.01).at([0, 0.34, 0]).paint(red);
+let head = (deck + posts + rail).paint(iron) + lamp + roof;
+
+let island = sphere(1.3).at([0, -1.05, 0], scale: [1.2, 0.95, 1]).displace(0.3 * noise(p, scale: 1.8, detail: 6, kind: "gradient", style: "ridged")).paint(rock);
+let swell = 0.12;
+let water = plane(-0.35).displace(swell * noise(p, scale: 0.9, detail: 4)).paint(sea);
+
+out tower + head.at([0, height, 0]) + island + water;
+
+render { homeTarget: [0, 0.9, 0], homeDistance: 7, homeYaw: -30, homePitch: 8, sunDirection: [-0.6, 0.4, 0.5], sunColor: [1, 0.75, 0.5] }

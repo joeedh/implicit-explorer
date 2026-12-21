@@ -1,0 +1,15 @@
+// A twisted and bent tower. The same scene as samples/tower.implicit.
+material stone "Stone" = principled([0.72, 0.66, 0.56], roughness: 0.7);
+material glass "Windows" = principled([0.06, 0.1, 0.16], roughness: 0.15);
+material ground = principled([0.32, 0.36, 0.3], roughness: 0.9);
+
+let core = box([0.4, 1.5, 0.4], rounding: 0.02).paint(glass);
+let floors = box([0.48, 0.05, 0.48], rounding: 0.02)
+  .repeat([0, 0.25, 0], count: [0, 6, 0], neighbors: false)
+  .paint(stone);
+
+// bend works along X, so the tower lies down for it
+out (core + floors)
+  .twist(35, reach: 0.7)
+  .rotate([0, 0, -90]).bend(9, reach: 1.9).rotate([0, 0, 90])
+  + plane(-1.5).paint(ground);

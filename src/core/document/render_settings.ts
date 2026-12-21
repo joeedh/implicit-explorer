@@ -70,6 +70,15 @@ implicit.RenderSettings {
     reader(this);
   }
 
+  copy(): RenderSettings {
+    const c = Object.assign(new RenderSettings(), this);
+    c.sunDirection = new Vector3(this.sunDirection);
+    c.sunColor = new Vector3(this.sunColor);
+    c.skyColor = new Vector3(this.skyColor);
+    c.homeTarget = new Vector3(this.homeTarget);
+    return c;
+  }
+
   static defineAPI(api: DataAPI): DataStruct {
     const st = api.mapStruct(RenderSettings, true);
 

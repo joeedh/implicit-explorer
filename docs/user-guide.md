@@ -100,6 +100,8 @@ one to draw.
 - **Repeat** copies a shape on a grid. Copies cost almost nothing, however many there are. Each must
   fit in its cell. Turn off Check neighbors for a shape centered in its cell, which makes it up to 8
   times faster.
+- **Mirror** adds a shape's mirror image, at no extra cost. It only uses the part of the shape on the positive
+  side of the axis, so move the shape there first.
 - **Twist** and **Bend** warp a shape. Strong warps are slow. Set Reach to how far the shape extends
   from the axis.
 - **Displace** pushes the surface in or out by an amount, often from a noise or an Expression.

@@ -339,3 +339,14 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
 - **How to spot it next time:** `node tools/path_check.mjs -v subsurface` prints each case. A CPU
   simulation of the walk (a half-space, cosine entry, isotropic scattering) agrees with the
   uncapped walk to 0.5%, so a gap that it doesn't show is in the kernel's bookkeeping.
+
+### A picture from a script shows the scene before, or is black
+
+- **Symptom:** a script that changes the document and takes a screenshot gets the old scene, or a black image. Nothing fails.
+- **Cause:** "all samples are done" can be true of the wrong thing.
+  - The view still has all its samples of the old scene until the new pipeline is live and it starts over.
+  - Views count samples on the CPU. After a device loss or a refused allocation they still reach the target.
+- **Fix:** `src/render/offscreen.ts` draws with its own views once the live pipeline has the new hash, and fails when the
+  device is lost or an error scope catches something. Use `node tools/scene.mjs shot` for pictures of scenes.
+- **How to spot it next time:** compare the hash of the picture's pipeline (`scene.live.hash`) with
+  `_debug.compileDocument(document).hash`, and look at the picture instead of only the exit code.

@@ -20,6 +20,10 @@ See `docs/setup.md` for first-time setup (submodule, path.ux install).
 - `pnpm lint`: lintrix. `pnpm test`: Vitest; run one file with
   `npx vitest run tests/<name>.test.ts`.
 - `pnpm check`: typecheck, lint and test together.
+- `node tools/scene.mjs check file.scene`: compiles a scene written in the scene language, without
+  the app. `save` writes an `.implicit` file, and `functions` lists what a scene can call. While the app is
+  running, `shot file.scene --out image.png` draws a scene off screen, `run` opens it in the app and `probe`
+  gives the distance at points. Without arguments it lists every option.
 - `pnpm launch`: builds, then runs NW.js with CDP. Drive the app with
   `node tools/cdp.mjs eval|shot|logs`.
 
@@ -57,6 +61,7 @@ format or undo.
   - `renderer.ts` runs the frame loop, handles device loss, and owns the views.
   - `scene.ts` compiles the Document and builds pipelines.
   - `view.ts` holds one canvas's tiled accumulation and display.
+  - `offscreen.ts` draws pictures for `tools/scene.mjs` (through `src/core/scene_tool.ts`), without touching what's open.
   - `warmup.ts` measures the preview kernel before a path traced view moves with it.
   - `schedule_model.ts` holds the cost model and tile picking, headless and unit tested.
     `dispatch_size.ts` sizes the dispatches while nothing moves (`docs/plans/0007-dispatch-cost.md`).
@@ -99,6 +104,11 @@ format or undo.
 - Codegen goldens live in `tests/golden/wgsl/`. Regenerate them with
   `UPDATE_GOLDEN=1 pnpm test`, then check them on the GPU with
   `node tools/validate_wgsl.mjs` while the app is running.
+- `src/scene_lang/` holds the scene language, text that compiles to a Document. It's headless, and the app
+  doesn't bundle it. The guide is `docs/scene-language.md`, the design
+  `docs/plans/0012-scene-language.md`, and `scenes/` has examples. Its functions come from the node
+  classes, so after adding or changing a node, regenerate `docs/scene-functions.md` with
+  `UPDATE_GOLDEN=1 npx vitest run tests/scene_lang.test.ts`.
 - `src/theme/` holds the path.ux theme file and the dark icon sheet.
 - Build settings in `buildtools/config.mjs` are load-bearing for path.ux: `keepNames`,
   `treeShaking: false` and the `external` list. Don't change them casually.

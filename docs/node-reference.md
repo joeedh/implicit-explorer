@@ -167,6 +167,17 @@ Repeats a shape on a grid. Each copy should fit inside its own cell, or copies g
 
 Output: Shape (shape).
 
+### Mirror
+
+Adds a shape's mirror image, for the cost of the shape alone. The part on the negative side of the mirror is replaced
+
+| Input | Kind | Default | What it does |
+|---|---|---|---|
+| Shape | shape |  | The shape to mirror. Only its part on the positive side of the axis is used |
+| Axis | setting: X, Y, Z | X | The axis to mirror along. The mirror goes through the origin, at a right angle to it |
+
+Output: Shape (shape).
+
 ### Twist
 
 Twists a shape around the Y axis. Strong twists slow rendering down

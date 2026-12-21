@@ -5,6 +5,7 @@ on WebGPU.
 
 - [User guide](docs/user-guide.md)
 - [Node reference](docs/node-reference.md)
+- [Scene language](docs/scene-language.md), for writing scenes as text
 - [Development setup](docs/setup.md)
 - [Architecture](docs/architecture.md)
 - [Debugging guide](docs/debugging.md)

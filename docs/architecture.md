@@ -33,6 +33,7 @@ tiled dispatches -> accumulation -> denoise -> display
 | `src/graph/` | sockets, node classes, expression language, codegen | no |
 | `src/render/` | renderer, views, scheduling, kernels, denoiser | no, but needs a GPU |
 | `src/editors/` | the three editors | yes |
+| `src/scene_lang/` | the scene language: text to Document; run by `tools/scene.mjs`, not in the app | no |
 | `src/samples/` | the sample list; builders for `samples/*.implicit` that the app doesn't bundle | no |
 | `src/theme/` | the path.ux theme and icons | yes |
 | `extern/path.ux` | UI library, data API, tools, node graph model and editor (submodule) | partly |
@@ -122,6 +123,35 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
   - The preview kernel only wraps the sun's light (`SSS_WRAP`).
   - `tools/path_check.mjs` checks that a subsurface plane under the sun returns its color, and that
     a white one in a white sky disappears.
+
+## Scene language
+
+`src/scene_lang/` compiles the text of a scene to a Document (guide: `docs/scene-language.md`, design:
+`docs/plans/0012-scene-language.md`).
+
+- `parser.ts` makes statements. After a syntax error it goes on with the next statement, and the one that
+  failed still defines its name, so uses of it aren't reported too.
+- `names.ts` makes a function for each listed node class, from its sockets and properties.
+- `eval.ts` runs the statements and `expressions.ts` works out values. Loops, `fn` calls and math happen here, and
+  what's left is a graph of `NodeCall`s. A value that failed is `ERROR`, which never causes another message.
+- `bind.ts` checks and converts each argument, because properties silently ignore a value of the wrong kind.
+- `fields.ts` builds up math on values only the shader knows. `script.ts` writes it as the script of one Expression
+  node. The Expression checker decides the types.
+- `groups.ts` turns a group's parameters into function arguments. A group's body is evaluated once, with the outputs
+  of its Group Input node as the parameters. A parameter that fills a node's setting is a `SettingUse`, which
+  becomes an exposed setting.
+- `lowering.ts` makes one node for each `NodeCall` in a graph, and a definition for each group on first use. It keeps
+  a map from nodes to the text. A node inside an instance is found through the group's definition.
+- `use.ts` makes functions of the groups in a saved file, and copies them in with their groups and materials.
+- Every `Range` names its file, so messages about imports point into them.
+- `check.ts` runs the codegen and puts its messages on the text through that map.
+
+`tools/scene.mjs` calls `SceneTool` in the running app (`src/core/scene_tool.ts`, `_debug.scene`) over CDP:
+
+- Pictures come from `src/render/offscreen.ts`, which has a `SceneManager` and `RenderView`s of its own, so the open
+  document isn't touched. Its loop doesn't use animation frames, because those stop in a hidden window.
+- `FileIO.show` opens a scene without a dialog. It refuses when that would lose edits, which it tells by
+  `documentContent` (`src/core/file/content.ts`): what a document draws, without node positions, settings and counters.
 
 ## Noise
 

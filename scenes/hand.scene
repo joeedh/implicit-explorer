@@ -1,0 +1,21 @@
+// A hand standing on a table.
+material skin = principled(#d9a183, roughness: 0.45);
+material table = principled([0.3, 0.28, 0.26]);
+
+fn finger(length, r = 0.055) {
+  let knuckle = length * 0.55;
+  let lower = capsule(knuckle / 2, r).at([0, knuckle / 2, 0]);
+  let upper = capsule((length - knuckle) / 2, r * 0.9).at([0, knuckle + 0.1, -0.03], rotate: [-15, 0, 0]);
+  lower.join(upper, 0.04)
+}
+
+let fingers = union(for i in range(4):
+  finger(0.55 - 0.05 * abs(i - 1.4)).at([i * 0.14 - 0.21, 0.25, 0], rotate: [0, 0, 6 - 4 * i]));
+let thumb = finger(0.42, 0.065).at([-0.2, -0.1, 0.02], rotate: [0, 0, 50]);
+
+out box([0.24, 0.26, 0.07], rounding: 0.07)
+  .join(fingers, 0.06)
+  .join(thumb, 0.08)
+  .join(cylinder(0.13, 0.3).at([0, -0.5, 0]), 0.1)
+  .scale(1.4).paint(skin)
+  + plane(-1.1).paint(table);

@@ -5,7 +5,8 @@ import type { ExprError, ExprType } from "./types.js";
 export { emitProgram, wgslFloat, type EmitOptions } from "./emit.js";
 export { emitDualProgram, type DualEmitOptions } from "./dual.js";
 export { helperPrelude, BUILTINS } from "./builtins.js";
-export { nameProblem } from "./check.js";
+export { checkProgram, nameProblem } from "./check.js";
+export type { Expr as ScriptExpr } from "./parser.js";
 export * from "./types.js";
 
 export interface ScriptResult extends CheckedProgram {

@@ -1,4 +1,5 @@
 import { AppState } from "./core/app.js";
+import { SceneTool } from "./core/scene_tool.js";
 import { openSample } from "./core/file/app_files.js";
 import "./core/ops/material_ops.js";
 import { applyTheme } from "./theme/theme.js";
@@ -29,6 +30,8 @@ export async function start() {
     gpuDevice: () => getRenderer().device(),
     nodeClass: (typeName: string) => nodegraph.getNodeClass(typeName),
     openSample: (name: string) => openSample(state.files, name),
+    // for tools/scene.mjs
+    scene: new SceneTool(state),
   };
   state.start({
     iconsheet,

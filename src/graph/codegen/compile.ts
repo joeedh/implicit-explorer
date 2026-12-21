@@ -4,7 +4,7 @@ import { AppNode, familyAllows } from "../base.js";
 import { coerceWgsl, WGSL_TYPE, type WireType } from "../sockets.js";
 import type { EmitContext, EmitOutputs } from "./context.js";
 import { prelude } from "./prelude.js";
-import { readNodeProp } from "./readprop.js";
+import { counterpart, readNodeProp } from "./readprop.js";
 import { BoundTracker, isLinked, UNKNOWN } from "./bounds.js";
 import { DualEmitter } from "./dual.js";
 import { fallback, Scope, type Line } from "./scope.js";
@@ -345,10 +345,22 @@ function findOutput(c: Compiler, graph: Graph, family: GraphFamily, label: strin
   return top[0];
 }
 
+/**
+ * Whether a group instance has its definition. An instance copied along with the group around it
+ * is never bound to one itself, so the instance it was copied from decides.
+ */
+function isResolved(n: nodegraph.GroupNode): boolean {
+  if (n.definition !== undefined) {
+    return true;
+  }
+  const source = counterpart(n);
+  return source instanceof nodegraph.GroupNode && isResolved(source);
+}
+
 function warnUnresolved(c: Compiler, graph: Graph, depth = 0) {
   for (const n of graph.nodes) {
     if (n instanceof nodegraph.GroupNode && depth < 32) {
-      if (n.definition === undefined && n.ref !== "") {
+      if (n.ref !== "" && !isResolved(n)) {
         c.message(n, `Group "${n.ref}" didn't load; using the copy saved in this instance`, true);
       }
       warnUnresolved(c, n.subgraph, depth + 1);

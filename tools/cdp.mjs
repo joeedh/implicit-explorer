@@ -58,6 +58,10 @@ export class Cdp {
         this.onEvent(msg);
       }
     });
+    ws.addEventListener("close", () => {
+      for (const { reject } of this.pending.values()) reject(new Error("the app closed the connection"));
+      this.pending.clear();
+    });
   }
 
   static async connect(url) {

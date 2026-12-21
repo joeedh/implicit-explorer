@@ -20,6 +20,7 @@ import {
   ImpDisplace,
   ImpExpr,
   ImpIntersect,
+  ImpMirror,
   ImpOutput,
   ImpPlane,
   ImpRepeat,
@@ -159,6 +160,7 @@ const LIP_CASES: Record<string, { box: number; limit: number; build: (g: nodegra
       return r;
     },
   },
+  mirror: { box: 2, limit: 1, build: (g) => wrap(g, C(ImpMirror), moved(g, shape(g, C(ImpBox), { size: [0.3, 0.5, 0.2] }), [0.6, 0.1, 0], [0, 20, 30])) },
   twist: { box: 2, limit: 1, build: (g) => wrap(g, C(ImpTwist), shape(g, C(ImpBox), { size: [0.8, 1.5, 0.3] })) },
   twist_strong: {
     box: 2,
