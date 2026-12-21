@@ -1,8 +1,9 @@
-import { DebugView } from "../core/document/render_enums.js";
+import { BlueMethod, DebugView } from "../core/document/render_enums.js";
 import type { RenderSettings } from "../core/document/render_settings.js";
 import type { OrbitCamera } from "./camera.js";
 import type { KernelKind } from "./kernel_kind.js";
 import { FRAME_BYTES } from "./kernels/bindings.js";
+import { hierarchicalLog2 } from "./blue_noise.js";
 import { maxIterations } from "./schedule_model.js";
 
 const DEG = Math.PI / 180;
@@ -56,6 +57,11 @@ export class FrameUniforms {
     const k = 2 * Math.sin(angle / 2) ** 2;
     f.set(path ? [rs.maxBounces, rs.clampIndirect, guides ? 1 : 0, k] : [0, 0, 0, k], 32);
     u.set([path ? maxIterations(kind, rs.maxBounces) : 0, 0, 0, 0], 36);
+    // limits.z: 0 no blue, 1 rotation, 2 hierarchical; limits.w: log2 of its samples per pixel
+    const blue = path && rs.useBlue;
+    const hier = blue && rs.blueMethod === BlueMethod.HIERARCHICAL;
+    u[38] = !blue ? 0 : hier ? 2 : 1;
+    u[39] = hier ? hierarchicalLog2(rs.targetSamples) : 0;
     u.set([seed, 0, 0, 0], 40);
   }
 }

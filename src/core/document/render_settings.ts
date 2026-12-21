@@ -1,5 +1,5 @@
 import { nstructjs, Vector3, type DataAPI, type DataStruct, type StructReader } from "../../pathux_core.js";
-import { DebugView, RenderMode, Tonemap } from "./render_enums.js";
+import { BlueMethod, DebugView, RenderMode, Tonemap } from "./render_enums.js";
 
 /** Per-file render settings. Cameras live in each render editor, not here. */
 export class RenderSettings {
@@ -10,6 +10,8 @@ export class RenderSettings {
   maxBounces = 4;
   /** Most light a path traced sample may bring from its second bounce on; 0 is no limit. */
   clampIndirect = 0.0;
+  useBlue = false;
+  blueMethod = BlueMethod.HIERARCHICAL;
   denoise = true;
   exposure = 0.0;
   tonemap = Tonemap.AGX;
@@ -45,6 +47,8 @@ implicit.RenderSettings {
   previewSamples: int;
   debugView     : int;
   clampIndirect : float;
+  useBlue       : bool;
+  blueMethod    : int;
 }`,
   );
 
@@ -69,6 +73,13 @@ implicit.RenderSettings {
     st.float("clampIndirect", "clampIndirect", "Clamp Indirect", "Limits light from the second bounce on, to remove bright specks. Darkens the image a little; 0 turns it off")
       .range(0, 1000)
       .noUnits();
+    st.bool("useBlue", "useBlue", "Use Blue", "Makes the noise from the path tracer's random numbers blue, so it has fewer clumps and denoises better");
+    st.enum("blueMethod", "blueMethod", BlueMethod, "Blue Method", "How Use Blue makes the noise blue")
+      .uiNames({ ROTATION: "Rotation", HIERARCHICAL: "Hierarchical" })
+      .descriptions({
+        ROTATION: "Every pixel gets the same random numbers, shifted by a value from a blue noise tile (Georgiev and Fajardo). Works at any sample count, but an image with too few samples shows a pattern",
+        HIERARCHICAL: "Gives each pixel its own block of one shared sequence, along a shuffled Z-order curve (Ahmed and Wonka). Is blue only once the pixel has all of the Path Trace Samples",
+      });
     st.bool("denoise", "denoise", "Denoise", "Remove the remaining noise once the sample target is reached");
     st.float("exposure", "exposure", "Exposure", "Exposure adjustment in stops")
       .range(-16, 16)

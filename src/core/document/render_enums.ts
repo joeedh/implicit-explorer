@@ -14,6 +14,12 @@ export enum DebugView {
   SLOPE = 6,
 }
 
+/** How Use Blue makes the pixels' random numbers blue. */
+export enum BlueMethod {
+  ROTATION = 0,
+  HIERARCHICAL = 1,
+}
+
 export enum Tonemap {
   AGX = 0,
   ACES = 1,

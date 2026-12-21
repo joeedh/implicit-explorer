@@ -226,7 +226,7 @@ export class RenderView {
       this.guides = res.device.createBuffer({ label: "guides", size: w * h * GUIDE_BYTES, usage });
       this.denoiser = new Denoiser(res, { w, h, accum: this.accum, guides: this.guides }, this.wake);
     }
-    const buffers = [this.frameBuf!, this.accum, this.tilesBuf!, this.timer!.stats, this.epochs!, this.guides ?? res.unused, res.energy];
+    const buffers = [this.frameBuf!, this.accum, this.tilesBuf!, this.timer!.stats, this.epochs!, this.guides ?? res.unused, res.energy, res.blue];
     this.viewGroup = res.device.createBindGroup({
       layout: res.viewLayout,
       entries: buffers.map((buffer, binding) => ({ binding, resource: { buffer } })),

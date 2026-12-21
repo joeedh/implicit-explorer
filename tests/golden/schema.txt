@@ -853,6 +853,8 @@ aoStrength : float;
 previewSamples : int;
 debugView : int;
 clampIndirect : float;
+useBlue : bool;
+blueMethod : int;
 }
 implicit.ScalarSocket id=1672045733 {
 socketId : string;

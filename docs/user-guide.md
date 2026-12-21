@@ -22,6 +22,7 @@ A good way to start is File > Samples. Each sample shows one part of the app:
 | Tower | Twist and Bend |
 | Colonnade | one column, repeated |
 | Gyroid | a shell made by an Expression node |
+| Candy Fractal | a rainbow Menger sponge with three levels of recursive tunnels |
 | Materials | metals, noise and mixed surfaces |
 | Room | path traced light from a glowing ceiling |
 | Groups | one group, used three times with different settings |
@@ -243,6 +244,7 @@ max(abs(wave) - 0.05, length(p) - 1.25)
   stops.
 - **Max Bounces:** 1 is direct light only.
 - **Clamp Indirect** removes bright specks, and darkens the image a little.
+- **Use Blue** makes the noise blue, so it has fewer clumps and the denoiser does better. **Blue Method** picks how. Hierarchical (the default) gives each pixel a block of one shared sequence along a shuffled Z-order curve, and is blue only once the pixel has all of the Path Trace Samples. Rotation gives every pixel the same random numbers, shifted by a blue noise tile, so a render with few samples shows a pattern.
 - **Denoise** removes the remaining noise at the end.
 - **Exposure** is in stops. **Tonemap** picks how bright colors are brought into the display's range.
 - **Debug View** shows a diagnostic image, always with the preview.

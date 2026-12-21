@@ -11,6 +11,7 @@ export const SAMPLES: readonly Sample[] = [
   { name: "tower", title: "Tower", description: "Twist and bend" },
   { name: "colonnade", title: "Colonnade", description: "One column, repeated" },
   { name: "gyroid", title: "Gyroid", description: "A shell made by an expression" },
+  { name: "fractal", title: "Candy Fractal", description: "A rainbow Menger sponge with three levels of recursive tunnels" },
   { name: "materials", title: "Materials", description: "Metals, noise and mixed surfaces" },
   { name: "room", title: "Room", description: "Path traced light from a glowing ceiling" },
   { name: "groups", title: "Groups", description: "One group, used three times with different settings" },

@@ -29,12 +29,83 @@ fn sobol1(n: u32) -> u32 {
 struct Rng {
   index: u32,
   state: u32,
+  // the pixel's blue noise offsets, added to every point when frame.limits.z is 1
+  blue: vec2f,
+  // how many pairs have been drawn, the same for every pixel
+  uses: u32,
 }
 
+// the tile's ranks, two to a word; see blue_noise.ts
+fn blue_value(px: vec2u) -> f32 {
+  let i = ((px.y & 63u) << 6u) | (px.x & 63u);
+  let w = blue[i >> 3u][(i >> 1u) & 3u];
+  return (f32((w >> ((i & 1u) << 4u)) & 0xffffu) + 0.5) / 4096.0;
+}
+
+// Morton code: the bits of x at the even places, of y at the odd ones.
+fn spread_bits(v: u32) -> u32 {
+  var x = v & 0xffffu;
+  x = (x | (x << 8u)) & 0x00ff00ffu;
+  x = (x | (x << 4u)) & 0x0f0f0f0fu;
+  x = (x | (x << 2u)) & 0x33333333u;
+  x = (x | (x << 1u)) & 0x55555555u;
+  return x;
+}
+
+// The digit x (0 to 3) under the p-th of the 24 permutations of 0 to 3, decoded as a Lehmer code.
+fn permute4(x: u32, p: u32) -> u32 {
+  var rest = array<u32, 4>(0u, 1u, 2u, 3u);
+  var out = array<u32, 4>(0u, 0u, 0u, 0u);
+  var code = p;
+  var f = 6u;
+  for (var n = 0u; n < 4u; n++) {
+    let i = code / f;
+    code = code % f;
+    out[n] = rest[i];
+    for (var j = i; j < 3u; j++) {
+      rest[j] = rest[j + 1u];
+    }
+    f = max(f / (3u - n), 1u);
+  }
+  return out[x];
+}
+
+// A base 4 Owen scramble of a Morton code of "pairs" digits: each digit is permuted by a
+// permutation picked by the digits above it, which shuffles the quadrants at every scale.
+fn owen4(m: u32, pairs: u32, seed: u32) -> u32 {
+  var out = 0u;
+  for (var i = pairs; i > 0u; i--) {
+    let d = i - 1u;
+    let above = select(0u, m >> (2u * i), i < 16u);
+    let h = pcg(above ^ pcg(seed ^ (d * 0x9e3779b9u)));
+    out |= permute4((m >> (2u * d)) & 3u, h % 24u) << (2u * d);
+  }
+  return out;
+}
+
+// Without blue noise each pixel has its own seed. With the rotation, they all share one, and
+// the blue noise rotates the points that it makes (see rnd2).
 fn rng_init(px: vec2u, round: u32) -> Rng {
-  return Rng(round, pcg(px.x ^ pcg(px.y ^ pcg(frame.misc.x))));
+  let epoch = pcg(frame.misc.x);
+  if (frame.limits.z == 2u) {
+    // Each pixel owns a block of 2^limits.w consecutive points of one sequence, in shuffled
+    // Z-order. Every pixel shares the state, so that the scrambles of the points match.
+    let log2spp = frame.limits.w;
+    let k = min(10u, (32u - log2spp) / 2u);
+    let tile = px >> vec2u(k);
+    let local = px & vec2u((1u << k) - 1u);
+    let order = owen4(spread_bits(local.x) | (spread_bits(local.y) << 1u), k, pcg(tile.x ^ pcg(tile.y ^ epoch ^ 0x2545f491u)));
+    return Rng((order << log2spp) + round, pcg(epoch ^ 0x85ebca6bu), vec2f(0.0), 0u);
+  }
+  if (frame.limits.z == 1u) {
+    let blue = vec2f(blue_value(px), blue_value(px + vec2u(32u, 17u)));
+    return Rng(round, pcg(epoch ^ 0x85ebca6bu), blue, 0u);
+  }
+  return Rng(round, pcg(px.x ^ pcg(px.y ^ epoch)), vec2f(0.0), 0u);
 }
 
+// A Cranley-Patterson rotation by the pixel's blue noise, plus an amount that depends only on
+// which use this is, the same for every pixel, so that the dimensions stay independent.
 fn rnd2(r: ptr<function, Rng>) -> vec2f {
   let a = pcg((*r).state);
   let b = pcg(a);
@@ -43,7 +114,13 @@ fn rnd2(r: ptr<function, Rng>) -> vec2f {
   let index = reverseBits(lk_hash(reverseBits((*r).index), a));
   let u = reverseBits(lk_hash(index, b));
   let v = reverseBits(lk_hash(sobol1(index), c));
-  return vec2f(f32(u >> 8u), f32(v >> 8u)) / 16777216.0;
+  var p = vec2f(f32(u >> 8u), f32(v >> 8u)) / 16777216.0;
+  if (frame.limits.z == 1u) {
+    let h = pcg(frame.misc.x ^ pcg((*r).uses * 0x9e3779b9u));
+    p = fract(p + (*r).blue + vec2f(f32(h >> 8u), f32(pcg(h) >> 8u)) / 16777216.0);
+  }
+  (*r).uses += 1u;
+  return p;
 }
 `;
 

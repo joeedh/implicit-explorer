@@ -83,6 +83,8 @@ export class RenderEditor extends simple.Editor implements CameraHost {
         this.kindProp(c, "path", `${rs}.maxBounces`);
         this.kindProp(c, "path", `${rs}.clampIndirect`);
         this.kindProp(c, "path", `${rs}.denoise`);
+        this.kindProp(c, "path", `${rs}.useBlue`);
+        this.kindProp(c, "path", `${rs}.blueMethod`);
         c.prop(`${rs}.exposure`);
         c.prop(`${rs}.tonemap`);
         c.prop(`${rs}.debugView`);

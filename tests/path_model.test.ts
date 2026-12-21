@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DebugView, RenderMode } from "../src/core/document/render_enums.js";
+import { BlueMethod, DebugView, RenderMode } from "../src/core/document/render_enums.js";
 import { RenderSettings } from "../src/core/document/render_settings.js";
 import { OrbitCamera } from "../src/render/camera.js";
 import { FILTER_PASSES, STRIP_PIXELS, denoiseSteps, sameKey, sameSamples } from "../src/render/denoise_model.js";
@@ -48,6 +48,28 @@ describe("frame uniforms", () => {
         expect(key(rs, kind) !== before, `${name} with ${kind}`).toBe(kinds.includes(kind));
       }
     }
+  });
+
+  it("pack the blue noise method, and the sample target only where it matters", () => {
+    const pack = (set: (rs: RenderSettings) => void) => {
+      const rs = new RenderSettings();
+      set(rs);
+      return key(rs, "path");
+    };
+    const blue = (rs: RenderSettings) => {
+      rs.useBlue = true;
+      rs.blueMethod = BlueMethod.ROTATION;
+    };
+    const hier = (rs: RenderSettings) => {
+      rs.useBlue = true;
+      rs.blueMethod = BlueMethod.HIERARCHICAL;
+    };
+    expect(pack(blue)).not.toBe(pack(() => {}));
+    expect(pack(hier)).not.toBe(pack(blue));
+    const target = (set: (rs: RenderSettings) => void) => pack((rs) => (set(rs), (rs.targetSamples = 64)));
+    expect(target(hier)).not.toBe(pack(hier));
+    expect(target(blue)).toBe(pack(blue));
+    expect(pack((rs) => (hier(rs), (rs.targetSamples = 33)))).toBe(pack((rs) => (hier(rs), (rs.targetSamples = 64))));
   });
 
   it("keep their precision for the smallest sun", () => {

@@ -1,4 +1,5 @@
 import { PARAMS_DECL, WAVELET_DECL } from "../../graph/codegen/prelude.js";
+import { BLUE_BYTES } from "../blue_noise.js";
 import { ENERGY_SIZE } from "../energy_table.js";
 
 /**
@@ -22,7 +23,8 @@ export const FRAME_DECL = `struct Frame {
   region: vec4u,
   // x: most bounces; y: clamp for indirect light, 0 for none; z: 1 to write the guides; w: 1 - cos(sun angle)
   pt: vec4f,
-  // x: most sdf evaluations a path may make
+  // x: most sdf evaluations a path may make; z: blue noise, 0 none, 1 rotation, 2 hierarchical;
+  // w: log2 of the hierarchical method's samples per pixel
   limits: vec4u,
   // x: reset seed
   misc: vec4u,
@@ -40,7 +42,9 @@ export const FRAME_DECL = `struct Frame {
 // rgb: the color it reflects, w: (luminance / that color's luminance)^2; xyz: normal, w: 1 / depth
 @group(1) @binding(5) var<storage, read_write> guides: array<vec4f>;
 // two entries per vec4f; see energy_table.ts
-@group(1) @binding(6) var<uniform> energy: array<vec4f, ${(ENERGY_SIZE * ENERGY_SIZE) / 2}>;`;
+@group(1) @binding(6) var<uniform> energy: array<vec4f, ${(ENERGY_SIZE * ENERGY_SIZE) / 2}>;
+// the blue noise tile's ranks, two 16 bit values per word; see blue_noise.ts
+@group(1) @binding(7) var<uniform> blue: array<vec4u, ${BLUE_BYTES / 16}>;`;
 
 /** Everything a trace module declares before the scene code. */
 export const TRACE_HEADER = `${PARAMS_DECL}\n${WAVELET_DECL}\n${FRAME_DECL}\n`;

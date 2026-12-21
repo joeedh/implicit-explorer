@@ -12,6 +12,7 @@ export { PATH_KERNEL } from "./src/render/kernels/path.ts";
 export { DENOISE_SHADER, DENOISE_BYTES } from "./src/render/kernels/denoise.ts";
 export { denoiseSteps } from "./src/render/denoise_model.ts";
 export { ENERGY_BYTES, buildEnergyTable, ggxEnergy } from "./src/render/energy_table.ts";
+export { BLUE_BYTES, blueNoiseWords } from "./src/render/blue_noise.ts";
 export { maxIterations } from "./src/render/schedule_model.ts";
 export { FrameUniforms } from "./src/render/frame_uniforms.ts";
 export { prelude, PARAMS_DECL, WAVELET_DECL } from "./src/graph/codegen/prelude.ts";

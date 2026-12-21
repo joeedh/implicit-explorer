@@ -286,7 +286,7 @@ export function makeGpu() {
 }
 
 export const rsDefault = () => ({
-  mode: 1, previewSamples: 32, targetSamples: 256, maxBounces: 4, clampIndirect: 0, denoise: true, exposure: 0, tonemap: 0,
+  mode: 1, previewSamples: 32, targetSamples: 256, maxBounces: 4, clampIndirect: 0, useBlue: false, blueMethod: 1, denoise: true, exposure: 0, tonemap: 0,
   sunDirection: [0.45, 0.8, 0.35], sunColor: [1, 1, 1], sunStrength: 3, sunAngle: 1, skyColor: [1, 1, 1], skyStrength: 1, aoStrength: 1, debugView: 0,
 });
 export function makeHost(w: number, h: number) {
