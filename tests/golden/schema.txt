@@ -855,6 +855,11 @@ debugView : int;
 clampIndirect : float;
 useBlue : bool;
 blueMethod : int;
+resolution : int;
+homeTarget : vec3;
+homeDistance : float;
+homeYaw : float;
+homePitch : float;
 }
 implicit.ScalarSocket id=1672045733 {
 socketId : string;

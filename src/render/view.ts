@@ -1,4 +1,4 @@
-import { DebugView } from "../core/document/render_enums.js";
+import { DebugView, RenderResolution } from "../core/document/render_enums.js";
 import type { RenderSettings } from "../core/document/render_settings.js";
 import type { OrbitCamera } from "./camera.js";
 import { Denoiser, type DenoiseState } from "./denoise.js";
@@ -74,6 +74,8 @@ export class RenderView {
   width = 0;
   height = 0;
   scale = 8;
+  /** Canvas pixels per traced pixel along each axis: 1, or 2 at half resolution. */
+  pixelScale = 1;
   stage: "low" | "full" = "low";
   /** Bumps on every reset; tiles rendered under an older seed are stale. */
   seed = 0;
@@ -125,6 +127,8 @@ export class RenderView {
   /** Whether a kernel has run yet; its first dispatch isn't measured. */
   private warm: Record<KernelKind, boolean> = { preview: false, path: false };
   private maxBounces = 1;
+  /** Whether the live scene has subsurface scattering, which lengthens a path's worst case. */
+  private sss = false;
   /** Set once the tile size has been chosen from measurements of this pipeline. */
   private tileSettled = false;
   private pending: Pending | undefined;
@@ -290,11 +294,11 @@ export class RenderView {
   }
 
   private pickTile(kind: KernelKind, budget: ViewBudget): number {
-    return pickTileSize(this.ests[kind], maxIterations(kind, this.maxBounces), budget.worstMs);
+    return pickTileSize(this.ests[kind], maxIterations(kind, this.maxBounces, this.sss), budget.worstMs);
   }
 
   private limits(kind: KernelKind, tile: number, budget: ViewBudget): DispatchLimits {
-    return { tile, maxIters: maxIterations(kind, this.maxBounces), worstMs: budget.worstMs };
+    return { tile, maxIters: maxIterations(kind, this.maxBounces, this.sss), worstMs: budget.worstMs };
   }
 
   /** Per-frame bookkeeping: resizes, scene and setting changes, the stage switch and the denoiser. */
@@ -306,8 +310,10 @@ export class RenderView {
     const kindChanged = live !== undefined && live.kind !== this.kind;
     this.kind = live?.kind ?? this.kind;
     this.maxBounces = rs.maxBounces;
-    const w = this.host.canvas.width;
-    const h = this.host.canvas.height;
+    this.sss = live?.sss ?? this.sss;
+    this.pixelScale = rs.resolution === RenderResolution.HALF ? 2 : 1;
+    const w = Math.ceil(this.host.canvas.width / this.pixelScale);
+    const h = Math.ceil(this.host.canvas.height / this.pixelScale);
     if (w !== this.width || h !== this.height) {
       this.width = w;
       this.height = h;
@@ -343,7 +349,7 @@ export class RenderView {
     if (!this.warmFrame) {
       this.checkChanges(now, rs, scene, budget);
     }
-    const dkey = `${rs.exposure}|${rs.tonemap}|${rs.debugView}|${rs.denoise}|${this.kind}`;
+    const dkey = `${rs.exposure}|${rs.tonemap}|${rs.debugView}|${rs.denoise}|${this.kind}|${this.pixelScale}`;
     if (dkey !== this.displayKey) {
       this.displayKey = dkey;
       this.needsDisplay = true;
@@ -382,7 +388,7 @@ export class RenderView {
     const est = this.ests[this.kind];
     const tile = this.pickTile(this.kind, budget);
     // a cost that rose since needs smaller tiles, but not a flicker between two sizes
-    const worst = worstTileMs(est, this.full.tile, maxIterations(this.kind, this.maxBounces)) ?? 0;
+    const worst = worstTileMs(est, this.full.tile, maxIterations(this.kind, this.maxBounces, this.sss)) ?? 0;
     const tooSlow = worst > 1.5 * budget.worstMs && tile < this.full.tile;
     if (est.measurements >= SETTLED_MEASUREMENTS && (!this.tileSettled || tooSlow)) {
       this.tileSettled = true;
@@ -480,7 +486,7 @@ export class RenderView {
   private packFrame(rs: RenderSettings, st: Stage, seed = this.seed) {
     // a path traced view never shows a debug view, even while its pipeline is still building
     const debug = this.kind === "path" ? DebugView.NONE : rs.debugView;
-    this.frame.pack(rs, st.kind, this.host.camera, st, seed, st === this.full, debug);
+    this.frame.pack(rs, st.kind, this.host.camera, st, seed, st === this.full, debug, this.sss);
   }
 
   /** Records this frame's trace (if live is given), denoiser step and display into enc. */
@@ -565,7 +571,7 @@ export class RenderView {
     u.set([this.full.base, this.full.w, this.full.h, this.kind === "path" ? DebugView.NONE : rs.debugView], 0);
     u.set([this.low.base, this.low.w, this.low.h, this.scale], 4);
     u.set([this.full.tw, Math.max(this.low.tw, 1), this.lowEpochBase, this.seed], 8);
-    f.set([Math.pow(2, rs.exposure), 0, 0, 0], 12);
+    f.set([Math.pow(2, rs.exposure), this.pixelScale, 0, 0], 12);
     u.set([rs.tonemap, this.full.tile, result !== undefined ? 1 : 0, this.low.tile], 16);
     f.set([BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 1], 20);
     res.device.queue.writeBuffer(this.displayBuf!, 0, d);

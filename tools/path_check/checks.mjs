@@ -85,7 +85,7 @@ export function makeChecks({ full }) {
       broken: [{ path: replace("through *= e.f / e.pdf;", "through *= 0.98 * e.f / e.pdf;") }],
       async run(rep, p) {
         const o = { rs: { ...NO_SUN, maxBounces: 64 }, sky: WHITE_SKY, w: 160, h: 120, spp: 128, patch: p.path };
-        const white = (metal, rough) => `Surface(vec3f(1.0), ${rough}, ${metal}, vec3f(0.0), 0.5, si.N)`;
+        const white = (metal, rough) => `Surface(vec3f(1.0), ${rough}, ${metal}, vec3f(0.0), 0.5, si.N, 0.0, vec3f(0.2))`;
         const r = await images([
           { ...o, scene: scene(FLOOR_AND_BALL, matte("1.0")) },
           { ...o, scene: scene(FLOOR_AND_BALL, white("1.0", "0.6")) },
@@ -107,6 +107,45 @@ export function makeChecks({ full }) {
           const [r] = await images([{ scene: scene(PLANE, matte("0.6")), rs, cam: { pitch: 89 }, w: 32, h: 32, spp: 256, patch: p.path }]);
           rep.near(`sun of ${sunAngle} degrees`, mean(r.rgb), 0.6, 0.001);
         }
+      },
+    },
+    {
+      name: "subsurface scattering returns the color of a plane under the sun",
+      broken: [{ path: replace("through *= walk_albedo;", "through *= 0.9 * walk_albedo;") }],
+      async run(rep, p) {
+        const rs = { ...DARK, sunDirection: [0, 1, 0], sunColor: [1, 1, 1], sunStrength: 1, sunAngle: 1, maxBounces: 1 };
+        for (const radius of [0.02, 0.2]) {
+          for (const a of [0.3, 0.6, 0.9]) {
+            const s = scene(PLANE, `Surface(vec3f(${a}), 1.0, 0.0, vec3f(0.0), 0.0, si.N, 1.0, vec3f(${radius}))`, true);
+            const [r] = await images([{ scene: s, rs, cam: { pitch: 89 }, w: 32, h: 32, spp: 256, patch: p.path }]);
+            rep.near(`color ${a}, radius ${radius}`, mean(r.rgb), a, 0.015);
+          }
+        }
+        // the radii differ by channel; each channel still returns its own color
+        const mixed = scene(PLANE, "Surface(vec3f(0.9, 0.6, 0.3), 1.0, 0.0, vec3f(0.0), 0.0, si.N, 1.0, vec3f(0.02, 0.2, 1.0))", true);
+        const [m] = await images([{ scene: mixed, rs, cam: { pitch: 89 }, w: 32, h: 32, spp: 512, patch: p.path }]);
+        [0.9, 0.6, 0.3].forEach((want, c) => {
+          const ch = m.rgb.filter((_, i) => i % 3 === c);
+          rep.near(`radii 0.02, 0.2, 1: channel ${c}`, ch.reduce((x, y) => x + y, 0) / ch.length, want, 0.03);
+        });
+      },
+    },
+    {
+      name: "a white surface with subsurface scattering reflects all light",
+      broken: [{ path: replace("through *= walk_albedo;", "through *= 0.97 * walk_albedo;") }],
+      async run(rep, p) {
+        const o = { rs: { ...NO_SUN, maxBounces: 64 }, sky: WHITE_SKY, w: 160, h: 120, spp: 128, patch: p.path };
+        const white = (radius) => `Surface(vec3f(1.0), 1.0, 0.0, vec3f(0.0), 0.0, si.N, 1.0, vec3f(${radius}))`;
+        const cases = [
+          ["ball, radius 0.02", scene(FLOOR_AND_BALL, white(0.02), true)],
+          ["ball, radius 0.2", scene(FLOOR_AND_BALL, white(0.2), true)],
+          ["ball, radius 1", scene(FLOOR_AND_BALL, white(1), true)],
+          ["twisted box, radius 0.2", scene(TWIST, white(0.2), true), { distance: 8 }],
+        ];
+        const split = `Surface(vec3f(1.0), 1.0, 0.0, vec3f(0.0), 0.0, si.N, 1.0, vec3f(0.02, 0.2, 1.0))`;
+        cases.push(["ball, radii 0.02, 0.2 and 1", scene(FLOOR_AND_BALL, split, true)]);
+        const r = await images(cases.map(([, s, cam]) => ({ ...o, scene: s, cam })));
+        cases.forEach(([name], i) => rep.near(name, mean(r[i].rgb), 1, 0.01));
       },
     },
     {
@@ -151,7 +190,7 @@ export function makeChecks({ full }) {
       name: "a closed room is as bright at every resolution, and dark without a lamp",
       broken: [{ path: replace("const NEAR_NORMAL = 4e-4;", "const NEAR_NORMAL = 3e-2;") }],
       async run(rep, p) {
-        const lamp = "Surface(vec3f(0.8), 1.0, 0.0, select(vec3f(0.0), vec3f(5.0), si.P.y > 3.5 && length(si.P.xz) < 1.5), 0.0, si.N)";
+        const lamp = "Surface(vec3f(0.8), 1.0, 0.0, select(vec3f(0.0), vec3f(5.0), si.P.y > 3.5 && length(si.P.xz) < 1.5), 0.0, si.N, 0.0, vec3f(0.2))";
         const cam = { distance: 3.7, fov: 60 };
         const sizes = [
           [64, 48, 512],
@@ -177,11 +216,11 @@ export function makeChecks({ full }) {
       name: "a lamp's light scales with its strength",
       broken: [{ path: replace("if (scatterings == 1u || frame.pt.y <= 0.0) {", "if (false) {") }, { path: replace("if (scatterings == 0u) {", "if (scatterings < 3u) {") }],
       async run(rep, p) {
-        const at = (n) => scene(dist2(), `Surface(vec3f(0.6), 1.0, 0.0, select(vec3f(0.0), vec3f(${n}.0), id == 1u), 0.0, si.N)`);
+        const at = (n) => scene(dist2(), `Surface(vec3f(0.6), 1.0, 0.0, select(vec3f(0.0), vec3f(${n}.0), id == 1u), 0.0, si.N, 0.0, vec3f(0.2))`);
         const o = { rs: { ...NO_SUN, ...DARK, maxBounces: 4 }, cam: { pitch: 60 }, w: 96, h: 72, spp: 256, patch: p.path };
         const r = await images([1, 10, 40, 400].map((n) => ({ ...o, scene: at(n) })));
         // what the camera sees directly is clamped, so pixels with any lamp in them are left out
-        const [lamp] = await images([{ ...o, scene: scene(dist2(), "Surface(vec3f(0.0), 1.0, 0.0, select(vec3f(0.0), vec3f(1.0), id == 1u), 0.0, si.N)") }]);
+        const [lamp] = await images([{ ...o, scene: scene(dist2(), "Surface(vec3f(0.0), 1.0, 0.0, select(vec3f(0.0), vec3f(1.0), id == 1u), 0.0, si.N, 0.0, vec3f(0.2))") }]);
         const floor = r.map((x) => {
           let s = 0;
           for (let i = 0; i < x.rgb.length; i += 3) {
@@ -226,10 +265,10 @@ export function makeChecks({ full }) {
         const inf = "bitcast<f32>(0x7f800000u + u32(params[0].x))";
         const cases = [
           ["camera inside a shape", { scene: scene(SPHERE, "surface_default(si.N)"), cam: { distance: 0.5 } }],
-          ["infinite emission", { scene: scene(FLOOR_AND_BALL, `Surface(vec3f(0.8), 0.5, 0.0, vec3f(select(0.0, ${inf}, si.P.y > 0.0)), 0.5, si.N)`) }],
-          ["infinite color", { scene: scene(FLOOR_AND_BALL, `Surface(vec3f(select(0.5, ${inf}, si.P.y > 0.0)), 0.5, 0.0, vec3f(0.0), 0.5, si.N)`) }],
-          ["huge emission", { scene: scene(FLOOR_AND_BALL, "Surface(vec3f(0.8), 0.5, 0.0, vec3f(select(0.0, 1e30, si.P.y > 0.0)), 0.5, si.N)") }],
-          ["black", { scene: scene(FLOOR_AND_BALL, "Surface(vec3f(0.0), 0.5, 0.0, vec3f(0.0), 0.0, si.N)") }],
+          ["infinite emission", { scene: scene(FLOOR_AND_BALL, `Surface(vec3f(0.8), 0.5, 0.0, vec3f(select(0.0, ${inf}, si.P.y > 0.0)), 0.5, si.N, 0.0, vec3f(0.2))`) }],
+          ["infinite color", { scene: scene(FLOOR_AND_BALL, `Surface(vec3f(select(0.5, ${inf}, si.P.y > 0.0)), 0.5, 0.0, vec3f(0.0), 0.5, si.N, 0.0, vec3f(0.2))`) }],
+          ["huge emission", { scene: scene(FLOOR_AND_BALL, "Surface(vec3f(0.8), 0.5, 0.0, vec3f(select(0.0, 1e30, si.P.y > 0.0)), 0.5, si.N, 0.0, vec3f(0.2))") }],
+          ["black", { scene: scene(FLOOR_AND_BALL, "Surface(vec3f(0.0), 0.5, 0.0, vec3f(0.0), 0.0, si.N, 0.0, vec3f(0.2))") }],
           ["nothing", { scene: scene("sdf_empty(p)", "surface_default(si.N)") }],
           ["no sun, no sky", { scene: OPEN, rs: { ...NO_SUN, ...DARK } }],
           ["sun below the horizon", { scene: OPEN, rs: { sunDirection: [0.3, -0.8, 0.2] } }],

@@ -275,6 +275,24 @@ describe("dispatches at rest", () => {
   });
 });
 
+describe("half resolution", () => {
+  it("traces a quarter of the pixels and covers the canvas, at any size", async () => {
+    for (const [w, h] of [[953, 1473], [1, 1], [3, 1], [65, 129], [2, 2]]) {
+      restart();
+      const { rs, v, r } = setup({ rs: { resolution: 1 }, w, h });
+      await frames(120);
+      expect([v.width, v.height, v.pixelScale], w + "x" + h).toEqual([Math.ceil(w / 2), Math.ceil(h / 2), 2]);
+      expect(S.disp.bg, w + "x" + h).toBe(0);
+      rs.resolution = 0;
+      r.kick();
+      await frames(120);
+      expect([v.width, v.height, v.pixelScale], w + "x" + h).toEqual([w, h, 1]);
+      expect(S.disp.bg).toBe(0);
+    }
+    expect([...S.errors]).toEqual([]);
+  });
+});
+
 /** Random events on small canvases; every sample must land where it belongs. */
 describe("random events", () => {
   for (let run = 1; run <= 24; run++) {
@@ -306,6 +324,7 @@ describe("random events", () => {
         const v = views[ri(views.length)];
         const events: (() => unknown)[] = [
           () => (rs.mode ^= 1),
+          () => (rs.resolution ^= 1),
           () => (rs.debugView = ri(3)),
           () => (doc.hash = "ABCD"[ri(4)]),
           () => doc.param++,

@@ -1,4 +1,5 @@
 const LOCAL_JACOBIAN = false;
+const SUBSURFACE = true;
 
 struct SdfHit {
   d: f32,
@@ -27,6 +28,10 @@ struct Surface {
   specular: f32,
   // the normal to shade with; the kernels sanitize it and fall back to the geometric one
   normal: vec3f,
+  // the share of the diffuse reflection that scatters under the surface, 0 to 1
+  subsurface: f32,
+  // the mean free path of that scattering in each color channel, in scene units
+  sss_radius: vec3f,
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
@@ -39,7 +44,7 @@ fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
 }
 
 fn surface_default(n: vec3f) -> Surface {
-  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n);
+  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n, 0.0, vec3f(0.2));
 }
 
 fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
@@ -50,6 +55,8 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
     mix(a.emission, b.emission, t),
     mix(a.specular, b.specular, t),
     mix(a.normal, b.normal, t),
+    mix(a.subsurface, b.subsurface, t),
+    mix(a.sss_radius, b.sss_radius, t),
   );
 }
 
@@ -235,8 +242,8 @@ fn sdf_root(p: vec3f) -> SdfHit {
 fn material_1(si: ShadeInput) -> Surface {
   let t0 = clamp(noise_value(si.Plocal * params[3].x, params[0].x, params[1].x, params[2].x), 0.0, 1.0);
   let t1 = clamp(noise_gradient(si.Plocal * params[8].x, params[5].x, params[6].x, params[7].x), 0.0, 1.0);
-  let t2 = Surface(clamp(params[4].xyz, vec3f(0.0), vec3f(1.0)), clamp(t1, 0.0, 1.0), clamp(params[9].x, 0.0, 1.0), max(params[11].xyz, vec3f(0.0)) * max(params[12].x, 0.0), clamp(params[10].x, 0.0, 1.0), si.N);
-  let t3 = Surface(vec3f(0.0), 1.0, 0.0, max(params[13].xyz, vec3f(0.0)) * max(params[14].x, 0.0), 0.0, si.N);
+  let t2 = Surface(clamp(params[4].xyz, vec3f(0.0), vec3f(1.0)), clamp(t1, 0.0, 1.0), clamp(params[9].x, 0.0, 1.0), max(params[11].xyz, vec3f(0.0)) * max(params[12].x, 0.0), clamp(params[10].x, 0.0, 1.0), si.N, clamp(params[13].x, 0.0, 1.0), clamp(params[14].xyz, vec3f(0.002), vec3f(1000.0)));
+  let t3 = Surface(vec3f(0.0), 1.0, 0.0, max(params[15].xyz, vec3f(0.0)) * max(params[16].x, 0.0), 0.0, si.N, 0.0, vec3f(0.2));
   let t4 = surface_mix(t2, t3, clamp(t0, 0.0, 1.0));
   return t4;
 }

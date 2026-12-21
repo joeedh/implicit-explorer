@@ -62,6 +62,8 @@ describe("shader nodes", () => {
     const mix = add(g, new ShdMixSurface());
     link(g, color, "color", surf, "baseColor");
     link(g, grad, "value", surf, "roughness");
+    // the golden then has the path kernel's random walk compiled in
+    surf.inputs.subsurface.defaultProp.setValue(0.5);
     link(g, val, "value", mix, "factor");
     link(g, surf, "surface", mix, "a");
     link(g, em, "surface", mix, "b");
@@ -91,6 +93,26 @@ describe("shader nodes", () => {
     expect([...p.slice(slot.offset * 4, slot.offset * 4 + 3)].map((x) => +x.toFixed(3))).toEqual([0.1, 0.2, 0.3]);
     noise.props.kind.setValue(NoiseKind.VALUE);
     expect(compileDocument(doc).hash).not.toBe(h);
+  });
+
+  it("compiles in subsurface scattering only for a surface that has it", () => {
+    const { doc, g, out } = shaderDoc();
+    const surf = add(g, new ShdPrincipled());
+    link(g, surf, "surface", out, "surface");
+    const off = compileDocument(doc);
+    expect(off.subsurface).toBe(false);
+    expect(off.wgsl).toContain("const SUBSURFACE = false;");
+    surf.inputs.subsurface.defaultProp.setValue(0.4);
+    const on = compileDocument(doc);
+    expect(on.subsurface).toBe(true);
+    expect(on.wgsl).toContain("const SUBSURFACE = true;");
+    // past 0 the value is a live parameter again
+    surf.inputs.subsurface.defaultProp.setValue(0.9);
+    expect(compileDocument(doc).hash).toBe(on.hash);
+    surf.inputs.subsurface.defaultProp.setValue(0);
+    expect(compileDocument(doc).hash).toBe(off.hash);
+    link(g, add(g, new TexNoise()), "value", surf, "subsurface");
+    expect(compileDocument(doc).subsurface).toBe(true);
   });
 
   it("adds a helper once, and only when a node uses it", () => {

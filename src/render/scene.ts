@@ -22,6 +22,8 @@ export interface LivePipeline extends SceneParams {
   pipeline: GPUComputePipeline;
   /** The same scene's preview kernel, with which a path traced view renders while it changes. */
   preview: GPUComputePipeline | undefined;
+  /** Whether the scene has subsurface scattering: a path's worst case is longer. */
+  sss: boolean;
   /** Bumps whenever another pipeline goes live; views reset their cost estimates on it. */
   serial: number;
 }
@@ -133,7 +135,8 @@ export class SceneManager {
       this.liveScene = this.scene;
     }
     const preview = this.cache.livePipeline("preview");
-    this.live = { hash: next.hash, kind: next.kind, pipeline: next.pipeline, preview, ...next.shared, serial: ++this.serial };
+    const sss = (this.liveScene ?? this.scene)?.subsurface ?? false;
+    this.live = { hash: next.hash, kind: next.kind, pipeline: next.pipeline, preview, ...next.shared, sss, serial: ++this.serial };
     this.version++;
   }
 

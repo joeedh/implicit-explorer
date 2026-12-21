@@ -38,6 +38,7 @@ import {
 import { SAMPLES } from "./list.js";
 import { NOISE_BUILDERS } from "./noise_scenes.js";
 import { candyFractal } from "./fractal_scene.js";
+import { elf } from "./elf_scene.js";
 import { add, addMaterial, emptyDocument, feed, finish, layout } from "./builder.js";
 import { ScalarSocket, SdfSocket } from "../graph/sockets.js";
 
@@ -112,7 +113,15 @@ function tower(): Document {
 
 function colonnade(): Document {
   const doc = emptyDocument();
-  const marble = addMaterial(doc, "Marble", { baseColor: [0.85, 0.83, 0.78], roughness: 0.45 }).material.id;
+  // Scene units are metres: a small temple 9.75 m wide and 5.75 m tall, with 0.7 m columns.
+  // Marble scatters light over about a centimetre (Jensen et al. 2001 measure a mean free path of
+  // 0.3 to 0.5 mm and an albedo of 0.999, which diffuses over about 8 mm), and red the furthest.
+  const marble = addMaterial(doc, "Marble", {
+    baseColor: [0.85, 0.83, 0.78],
+    roughness: 0.3,
+    subsurface: 1,
+    subsurfaceRadius: [0.012, 0.009, 0.006],
+  }).material.id;
   const ground = addMaterial(doc, "Ground", { baseColor: [0.45, 0.38, 0.28], roughness: 0.9 }).material.id;
   const g = doc.implicitGraph;
 
@@ -130,8 +139,11 @@ function colonnade(): Document {
   const lowBox = add(g, new ImpBox(), { size: [1.95, 0.08, 1.35] });
   const low = add(g, new ImpTransform(), { shape: lowBox, translate: [0, -1.11, 0] });
   const temple = paint(g, unite(g, [columns, roof, step, low]), marble);
-  const placed = add(g, new ImpTransform(), { shape: temple, rotate: [0, -75, 0], scale: [0.62, 0.62, 0.62] });
-  const plane = paint(g, add(g, new ImpPlane(), { offset: -0.74 }), ground);
+  // modelled at 0.4 m a unit, then scaled up
+  const placed = add(g, new ImpTransform(), { shape: temple, rotate: [0, -75, 0], scale: [2.5, 2.5, 2.5] });
+  const plane = paint(g, add(g, new ImpPlane(), { offset: -2.975 }), ground);
+  doc.renderSettings.homeDistance = 29;
+  doc.renderSettings.homeTarget[1] = 0.5;
   return output(doc, unite(g, [placed, plane]));
 }
 
@@ -258,6 +270,37 @@ function room(): Document {
   return output(doc, add(g, new ImpTransform(), { shape: unite(g, parts), rotate: FACE_CAMERA }));
 }
 
+/** Wax, jade and skin, lit from the side so that light shows through the thin parts. */
+function subsurface(): Document {
+  const doc = emptyDocument();
+  const s = doc.renderSettings;
+  s.mode = RenderMode.PATH_TRACE;
+  s.targetSamples = 256;
+  s.maxBounces = 4;
+  s.sunStrength = 5;
+  s.sunDirection[0] = -0.75;
+  s.sunDirection[1] = 0.45;
+  s.sunDirection[2] = -0.3;
+  s.skyStrength = 0.25;
+
+  const wax = addMaterial(doc, "Wax", { baseColor: [0.92, 0.72, 0.42], roughness: 0.35, subsurface: 1, subsurfaceRadius: [0.3, 0.2, 0.12] }).material.id;
+  const jade = addMaterial(doc, "Jade", { baseColor: [0.3, 0.72, 0.46], roughness: 0.15, subsurface: 1, subsurfaceRadius: [0.1, 0.14, 0.12] }).material.id;
+  const skin = addMaterial(doc, "Skin", { baseColor: [0.86, 0.5, 0.4], roughness: 0.45, subsurface: 0.85, subsurfaceRadius: [0.5, 0.2, 0.1] }).material.id;
+  const ground = addMaterial(doc, "Ground", { baseColor: [0.3, 0.3, 0.33], roughness: 0.85 }).material.id;
+  const g = doc.implicitGraph;
+
+  const ball = (radius: number, at: number[], material: number) =>
+    paint(g, add(g, new ImpTransform(), { shape: add(g, new ImpSphere(), { radius }), translate: at }), material);
+  const ear = add(g, new ImpTransform(), { shape: add(g, new ImpBox(), { size: [0.5, 0.5, 0.06], rounding: 0.05 }), translate: [0, 0.8, 0], rotate: [0, 0, 20] });
+  const parts: Node[] = [
+    ball(0.55, [-0.7, -0.3, 0], wax),
+    ball(0.55, [0.7, -0.3, 0], jade),
+    paint(g, ear, skin),
+    paint(g, add(g, new ImpPlane(), { offset: -0.85 }), ground),
+  ];
+  return output(doc, add(g, new ImpTransform(), { shape: unite(g, parts), rotate: FACE_CAMERA }));
+}
+
 /** A mushroom of adjustable height and cap size, standing on the origin. */
 function mushroomGroup(doc: Document, stemMaterial: number, capMaterial: number) {
   const ref = "mushroom";
@@ -324,7 +367,7 @@ function groups(): Document {
   return output(doc, add(g, new ImpTransform(), { shape: planted, rotate: FACE_CAMERA }));
 }
 
-const BUILDERS: Record<string, () => Document> = { blend, tower, colonnade, gyroid, materials, room, groups, fractal: candyFractal, ...NOISE_BUILDERS };
+const BUILDERS: Record<string, () => Document> = { blend, tower, colonnade, gyroid, materials, room, groups, subsurface, elf, fractal: candyFractal, ...NOISE_BUILDERS };
 
 /** Builds one sample's document. */
 export async function buildSample(name: string): Promise<Document> {

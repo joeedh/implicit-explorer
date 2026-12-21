@@ -30,7 +30,7 @@ export class FrameUniforms {
     return this.u32.slice(0, FRAME_BYTES / 4 - 4);
   }
 
-  pack(rs: RenderSettings, kind: KernelKind, cam: OrbitCamera, region: FrameRegion, seed: number, guides: boolean, debugView: DebugView) {
+  pack(rs: RenderSettings, kind: KernelKind, cam: OrbitCamera, region: FrameRegion, seed: number, guides: boolean, debugView: DebugView, subsurface = false) {
     const f = this.f32;
     const u = this.u32;
     const path = kind === "path";
@@ -56,7 +56,7 @@ export class FrameUniforms {
     // 1 - cos, in a form that keeps its precision for a small sun
     const k = 2 * Math.sin(angle / 2) ** 2;
     f.set(path ? [rs.maxBounces, rs.clampIndirect, guides ? 1 : 0, k] : [0, 0, 0, k], 32);
-    u.set([path ? maxIterations(kind, rs.maxBounces) : 0, 0, 0, 0], 36);
+    u.set([path ? maxIterations(kind, rs.maxBounces, subsurface) : 0, 0, 0, 0], 36);
     // limits.z: 0 no blue, 1 rotation, 2 hierarchical; limits.w: log2 of its samples per pixel
     const blue = path && rs.useBlue;
     const hier = blue && rs.blueMethod === BlueMethod.HIERARCHICAL;

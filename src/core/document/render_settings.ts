@@ -1,9 +1,10 @@
 import { nstructjs, Vector3, type DataAPI, type DataStruct, type StructReader } from "../../pathux_core.js";
-import { BlueMethod, DebugView, RenderMode, Tonemap } from "./render_enums.js";
+import { BlueMethod, DebugView, RenderMode, RenderResolution, Tonemap } from "./render_enums.js";
 
 /** Per-file render settings. Cameras live in each render editor, not here. */
 export class RenderSettings {
   mode = RenderMode.PREVIEW;
+  resolution = RenderResolution.FULL;
   /** Samples per pixel the preview accumulates before it stops. */
   previewSamples = 32;
   targetSamples = 256;
@@ -25,6 +26,14 @@ export class RenderSettings {
   skyColor = new Vector3([0.45, 0.6, 0.85]);
   skyStrength = 1.0;
   aoStrength = 1.0;
+  /**
+   * The view that opening the file and Reset view give the render editor's camera. The defaults
+   * are OrbitCamera's. A model that isn't near the origin, or isn't 2 m or so across, sets its own.
+   */
+  homeTarget = new Vector3([0, 0, 0]);
+  homeDistance = 6;
+  homeYaw = -40;
+  homePitch = 15;
   debugView = DebugView.NONE;
 
   static STRUCT = nstructjs.inlineRegister(
@@ -49,6 +58,11 @@ implicit.RenderSettings {
   clampIndirect : float;
   useBlue       : bool;
   blueMethod    : int;
+  resolution    : int;
+  homeTarget    : vec3;
+  homeDistance  : float;
+  homeYaw       : float;
+  homePitch     : float;
 }`,
   );
 
@@ -61,6 +75,12 @@ implicit.RenderSettings {
 
     st.enum("mode", "mode", RenderMode, "Mode", "Preview is fast direct lighting. Path Trace is full global illumination, and shows the preview while the view changes")
       .uiNames({ PREVIEW: "Preview", PATH_TRACE: "Path Trace" });
+    st.enum("resolution", "resolution", RenderResolution, "Resolution", "How many pixels are traced. Half traces a quarter of them and stretches the image to fill the canvas")
+      .uiNames({ FULL: "Full", HALF: "Half" })
+      .descriptions({
+        FULL: "One sample per canvas pixel",
+        HALF: "Traces half the canvas's width and height, a quarter of the pixels. Each sample takes about a quarter of the time, and the image is softer",
+      });
     st.int("previewSamples", "previewSamples", "Preview Samples", "Samples per pixel the preview accumulates before it stops")
       .range(1, 4096)
       .noUnits();

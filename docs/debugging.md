@@ -323,3 +323,19 @@ took real effort to find, or when you learn a diagnostic technique worth reusing
   that `st.enum` gets.
 - **How to spot it next time:** `typeof _appstate.document.renderSettings.mode` is `"string"`, or the
   path's `prop.values` has number keys.
+
+### A subsurface plane is 5% too bright, or a white one 7% too dark
+
+- **Symptom:** under the sun, a plane with Subsurface 1 and a base color of 0.9 rendered 0.95
+  (0.64 for 0.6). After a first fix, a white subsurface ball in a white sky was 7% dark.
+- **Cause:** the cap on a walk's length. Walks that reach it are deep (about 18 mean free paths).
+  Treating them as plain diffuse at their entry credited each with its full albedo, where it
+  would have returned 0.2 of its weight on average. Dropping them lost all of a white surface's
+  deep walks instead, since a surface that doesn't absorb returns all of them. Separately, the
+  walk's exit threshold and start depth scaled with the camera distance, so a radius of 0.02
+  rendered 13% dark.
+- **Fix:** a walk at the cap comes out at its entry, weighted by diffusion theory's
+  `exp(-depth sqrt(3 (1 - albedo)))`. The exit threshold is at most 0.02 of the mean free path.
+- **How to spot it next time:** `node tools/path_check.mjs -v subsurface` prints each case. A CPU
+  simulation of the walk (a half-space, cosine entry, isotropic scattering) agrees with the
+  uncapped walk to 0.5%, so a gap that it doesn't show is in the kernel's bookkeeping.

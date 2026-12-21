@@ -25,6 +25,8 @@ A good way to start is File > Samples. Each sample shows one part of the app:
 | Candy Fractal | a rainbow Menger sponge with three levels of recursive tunnels |
 | Materials | metals, noise and mixed surfaces |
 | Room | path traced light from a glowing ceiling |
+| Subsurface | wax, jade and a thin sheet of skin, lit through by the sun |
+| Elf | a bust in metres, with skin that scatters light: the ears glow against the sun |
 | Groups | one group, used three times with different settings |
 | Terrain | hills from ridged and smooth noise |
 | Rocks | Rock Detail on boulders, and cracked mud from Cells |
@@ -164,6 +166,22 @@ A group is a set of nodes used as one node. All its instances share one definiti
   material.
 - **Principled Surface** covers most surfaces. **Emission** only gives off light. **Mix Surface**
   blends two surfaces.
+- **Subsurface** on a Principled Surface makes light scatter under the surface, as in wax, jade or
+  skin: the lit side bleeds softly into the shadow, and thin parts glow. It is the share of the
+  diffuse reflection that does this, from 0 to 1. **Subsurface radius** is how far light travels
+  between scatterings, in scene units, for each of red, green and blue. The Base color is the color
+  the scattered light has.
+  - Unequal radii make the scattered light change color with depth: a larger red radius gives the
+    red glow at the edge of a shadow that skin has. Path Trace picks one channel for each walk, so
+    unequal radii add some color noise that goes away with more samples.
+  - Path Trace simulates it by walking light through the inside of the shape. A larger radius is
+    softer, and slower where the shape is thick compared to it. A radius much smaller than the
+    shape looks like plain diffuse.
+  - Preview can't see the inside, so it only wraps the sunlight a little past the shadow's edge.
+  - A scene with no Subsurface above 0 pays nothing for it. The first time the weight rises above 0,
+    or is linked, the shaders are built again.
+  - Light is scattered once on the way in and once on the way out, with no refraction, so an
+    object doesn't gain a glassy sheen.
 - **Noise** and the other noise nodes (below) use the local position, which is measured in the space
   of the Set Material node. With Set Material before a Transform, the texture moves with the shape.
 - Where two shapes join, each part keeps its own material, and the faces of a cut take the material
@@ -239,6 +257,10 @@ max(abs(wave) - 0.05, length(p) - 1.25)
 |---|---|
 | Preview | Direct sunlight, sky light and ambient occlusion. Fast. |
 | Path Trace | Light that bounces, reflections of the scene and emissive surfaces. It shows the preview while you move the view or edit. |
+
+- **Resolution:** Half traces half the canvas's width and height, a quarter of the pixels, and
+  stretches the image to fill the canvas. Each sample takes about a quarter of the time, so the
+  image sharpens faster and is softer. The Stats panel says what size is traced.
 
 - The image gets sharper until it has the number of samples set in the panel, and then rendering
   stops.

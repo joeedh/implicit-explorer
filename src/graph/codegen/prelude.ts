@@ -11,9 +11,13 @@ import { helperPrelude } from "../expr/index.js";
  *
  * `localJacobian` says whether any material's gradient reads ShadeInput.J. The kernels
  * estimate J from their normal taps only when LOCAL_JACOBIAN is true (plan 0008).
+ *
+ * `subsurface` says whether any Principled node has subsurface scattering. The path tracer's
+ * random walk is compiled out when it is false (plan 0011).
  */
-export function prelude(scaled: boolean, localJacobian = false): string {
+export function prelude(scaled: boolean, localJacobian = false, subsurface = false): string {
   return `const LOCAL_JACOBIAN = ${localJacobian};
+const SUBSURFACE = ${subsurface};
 
 struct SdfHit {
   d: f32,
@@ -42,6 +46,10 @@ struct Surface {
   specular: f32,
   // the normal to shade with; the kernels sanitize it and fall back to the geometric one
   normal: vec3f,
+  // the share of the diffuse reflection that scatters under the surface, 0 to 1
+  subsurface: f32,
+  // the mean free path of that scattering in each color channel, in scene units
+  sss_radius: vec3f,
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
@@ -54,7 +62,7 @@ fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
 }
 
 fn surface_default(n: vec3f) -> Surface {
-  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n);
+  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n, 0.0, vec3f(0.2));
 }
 
 fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
@@ -65,6 +73,8 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
     mix(a.emission, b.emission, t),
     mix(a.specular, b.specular, t),
     mix(a.normal, b.normal, t),
+    mix(a.subsurface, b.subsurface, t),
+    mix(a.sss_radius, b.sss_radius, t),
   );
 }
 

@@ -104,6 +104,24 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
 - **Shading normals.** `Surface.normal` is the normal to shade with. Both kernels sanitize it in
   `shading_normal`. The BSDF works in its frame, while ray offsets, shadows, AO and the denoiser's
   guide keep the geometric normal. A path whose next direction is below the geometric surface ends.
+- **Subsurface scattering** (plan 0011). `Surface` has `subsurface` and `sss_radius`.
+  `bsdf_make` splits the diffuse lobe into Lambert and a subsurface lobe (`Bsdf.sss`, `p_sss`).
+  The path kernel takes that lobe by a random walk through the SDF's inside, as a fourth phase
+  (`PH_WALK`) of its one `sdf_root` loop: steps of 0.9 of `-d`, isotropic scattering, and the
+  single scattering albedo that van de Hulst's inversion gives for the base color. The walk comes
+  out as a Lambert vertex with albedo 1 and the entry's depth, so it costs no bounce.
+  - The walk's own random numbers come from a private stream, seeded by one `rnd2` pair.
+  - `sss_radius` is a vec3. When its channels differ, each walk is for one channel picked at random,
+    with that channel's radius and albedo, and carries three times the weight in it and none in the
+    others. Equal radii skip this.
+  - At 400 evaluations a walk is deep (about 18 mean free paths), and it comes out at its entry,
+    weighted by what diffusion theory says still returns.
+  - The prelude's `SUBSURFACE` is true only when a Principled node has a subsurface weight above 0
+    or linked (`EmitContext.usesSubsurface`). Otherwise the walk compiles out. The flag also adds
+    `SSS_ITERATIONS` to `maxIterations`, through `LivePipeline.sss`.
+  - The preview kernel only wraps the sun's light (`SSS_WRAP`).
+  - `tools/path_check.mjs` checks that a subsurface plane under the sun returns its color, and that
+    a white one in a white sky disappears.
 
 ## Noise
 
@@ -124,6 +142,10 @@ Code that tests import uses `src/pathux_core.ts`, the part of path.ux that works
 - `Renderer` owns the frame loop. It sleeps when every view is done and wakes on input or a kick.
 - `View` renders one canvas. It has two stages: a low stage at reduced resolution while things
   change, and a full stage that accumulates samples.
+- At the Half resolution setting the view's `width` and `height` are half the canvas's, rounded
+  up, and nothing else in the view knows. Only the display pass does: it reads the full region
+  bilinearly at half the canvas coordinates (`opts.y` is the canvas pixels per traced pixel),
+  leaving out taps that have no sample yet (plan 0011).
 - Work is split into tiles so that no dispatch is long enough to freeze the desktop.
   `schedule_model.ts` estimates the cost per pixel from GPU timestamps and picks the tile and scale.
   Tiles are taken in a scattered order, so that each dispatch costs about the same.

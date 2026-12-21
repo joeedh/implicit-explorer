@@ -78,6 +78,7 @@ export class RenderEditor extends simple.Editor implements CameraHost {
         c.useDataPathUndo = true;
         const rs = "document.renderSettings";
         c.prop(`${rs}.mode`);
+        c.prop(`${rs}.resolution`);
         this.kindProp(c, "preview", `${rs}.previewSamples`);
         this.kindProp(c, "path", `${rs}.targetSamples`);
         this.kindProp(c, "path", `${rs}.maxBounces`);
@@ -163,6 +164,13 @@ export class RenderEditor extends simple.Editor implements CameraHost {
 
   private resetCamera() {
     this.camera = new OrbitCamera();
+    const rs = window._appstate?.document.renderSettings;
+    if (rs !== undefined) {
+      this.camera.target.load(rs.homeTarget);
+      this.camera.distance = rs.homeDistance;
+      this.camera.yaw = rs.homeYaw;
+      this.camera.pitch = rs.homePitch;
+    }
     this.cameraChanged();
   }
 
@@ -291,7 +299,8 @@ export class RenderEditor extends simple.Editor implements CameraHost {
     }
     const v = this.view;
     const lines = [
-      v.stage === "full" ? `Samples: ${v.samples} of ${v.target}${DENOISE_TEXT[v.denoiseState]}` : `Interactive${v.lowKind !== v.kind ? " preview" : ""}, 1/${v.scale} resolution`,
+      v.stage === "full" ? `Samples: ${v.samples} of ${v.target}${DENOISE_TEXT[v.denoiseState]}` : `Interactive${v.lowKind !== v.kind ? " preview" : ""}, 1/${v.scale * v.pixelScale} resolution`,
+      `Traced at ${v.width} x ${v.height}${v.pixelScale > 1 ? " (half resolution)" : ""}`,
       `GPU time per frame: ${v.lastFrameMs.toFixed(2)} ms`,
       `Cost: ${v.est.msPerMpx !== undefined ? v.est.msPerMpx.toFixed(1) + " ms per megapixel" : "measuring"}`,
       `Shape size: ${stats.expandedSize} steps; materials: ${stats.materialSize}`,

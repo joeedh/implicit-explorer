@@ -1,7 +1,8 @@
 /*
  * The display pass: a fullscreen triangle that resolves the accumulation for the canvas.
  * A pixel uses the full-resolution average once it has a sample, otherwise a bilinear
- * read of the low-resolution region, otherwise the background. Then exposure, the
+ * read of the low-resolution region, otherwise the background. At half resolution (opts.y = 2)
+ * the full region is itself read bilinearly, at half the canvas coordinates. Then exposure, the
  * tonemap and sRGB encoding (AgX's curve already outputs display values).
  */
 export const DISPLAY_SHADER = `
@@ -12,7 +13,7 @@ struct Display {
   low: vec4u,
   // x, y: tiles per row in the full and low regions; z: first low tile's epoch slot; w: seed
   tiles: vec4u,
-  // x: exposure multiplier
+  // x: exposure multiplier; y: canvas pixels per traced pixel (1 or 2)
   opts: vec4f,
   // x: tonemap (0 AgX, 1 ACES, 2 clamp); y: tile size; z: 1 to show the denoised image; w: the low region's tile size
   mode: vec4u,
@@ -39,6 +40,24 @@ fn low_at(x: i32, y: i32) -> vec4f {
     return vec4f(0.0);
   }
   return accum[disp.low.x + cy * disp.low.y + cx];
+}
+
+// The full region's pixel, as its color and 1 in w, or 0 in w where it has no sample yet.
+fn full_at(x: i32, y: i32) -> vec4f {
+  let cx = u32(clamp(x, 0, i32(disp.full.y) - 1));
+  let cy = u32(clamp(y, 0, i32(disp.full.z) - 1));
+  if (tile_epoch[(cy / disp.mode.y) * disp.tiles.x + cx / disp.mode.y] != disp.tiles.w) {
+    return vec4f(0.0);
+  }
+  let a = accum[disp.full.x + cy * disp.full.y + cx];
+  if (a.w <= 0.0) {
+    return vec4f(0.0);
+  }
+  if (disp.mode.z != 0u) {
+    let d = denoised[cy * disp.full.y + cx];
+    return vec4f(unpack2x16float(d.x), unpack2x16float(d.y).x, 1.0);
+  }
+  return vec4f(a.rgb / a.w, 1.0);
 }
 
 fn srgb(c: vec3f) -> vec3f {
@@ -81,20 +100,35 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let y = u32(pos.y);
   var c = vec3f(0.0);
   var have = false;
-  let fresh = x < disp.full.y && y < disp.full.z && tile_epoch[(y / disp.mode.y) * disp.tiles.x + x / disp.mode.y] == disp.tiles.w;
-  if (fresh) {
-    let a = accum[disp.full.x + y * disp.full.y + x];
-    if (a.w > 0.0) {
-      c = a.rgb / a.w;
-      have = true;
-      if (disp.mode.z != 0u) {
-        let d = denoised[y * disp.full.y + x];
-        c = vec3f(unpack2x16float(d.x), unpack2x16float(d.y).x);
+  if (disp.opts.y > 1.0) {
+    // taps without a sample are left out, and a pixel with none falls through to the low region
+    let f = pos.xy / disp.opts.y - 0.5;
+    let i0 = vec2i(floor(f));
+    let fr = f - floor(f);
+    var sum = vec3f(0.0);
+    var wsum = 0.0;
+    for (var k = 0; k < 4; k++) {
+      let o = vec2i(k & 1, k >> 1u);
+      let a = full_at(i0.x + o.x, i0.y + o.y);
+      let wt = select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1);
+      if (a.w > 0.0) {
+        sum += a.rgb * wt;
+        wsum += wt;
       }
+    }
+    if (wsum > 1e-6) {
+      c = sum / wsum;
+      have = true;
+    }
+  } else if (x < disp.full.y && y < disp.full.z) {
+    let a = full_at(i32(x), i32(y));
+    if (a.w > 0.0) {
+      c = a.rgb;
+      have = true;
     }
   }
   if (!have && disp.low.y > 0u) {
-    let f = pos.xy / f32(disp.low.w) - 0.5;
+    let f = pos.xy / (f32(disp.low.w) * disp.opts.y) - 0.5;
     let i0 = vec2i(floor(f));
     let fr = f - floor(f);
     var sum = vec3f(0.0);

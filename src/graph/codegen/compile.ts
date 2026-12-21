@@ -48,6 +48,8 @@ export interface CompiledScene {
   expandedSize: number;
   /** The materials' node emissions, including any dropped for size. */
   materialSize: number;
+  /** Whether some surface scatters light under it: the path tracer needs its random walk. */
+  subsurface: boolean;
   /** True when the scene was over SIZE_LIMIT and the shape was replaced with an empty one. */
   refused: boolean;
   /** For each 1-based line of wgsl, the node that emitted it. */
@@ -104,6 +106,8 @@ export class Compiler {
   readonly helpers = new Map<string, string>();
   /** Whether any node called EmitContext.scalesDistance. */
   scaled = false;
+  /** Whether any node called EmitContext.usesSubsurface. */
+  subsurface = false;
   paramCount = 0;
   private counter = 0;
 
@@ -309,6 +313,9 @@ export class Compiler {
       scalesDistance: () => {
         this.scaled = true;
       },
+      usesSubsurface: () => {
+        this.subsurface = true;
+      },
       gradient: (name) => this.dual.gradient(node, name, scope),
       bound: (name) => (scope.family === GraphFamily.IMPLICIT ? this.bounds.input(node, name, scope) : UNKNOWN),
       materialIds: this.materialIds,
@@ -434,7 +441,7 @@ export function compileScene(input: SceneInput): CompiledScene {
 
   // sorted, so the order nodes are visited in doesn't change the hash
   const helpers = [...c.helpers].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, wgsl]) => wgsl);
-  const lines: Line[] = [prelude(c.scaled, c.dual.wgsl.usesJacobian), ...helpers]
+  const lines: Line[] = [prelude(c.scaled, c.dual.wgsl.usesJacobian, c.subsurface), ...helpers]
     .join("\n")
     .split("\n")
     .map((text) => ({ text, node: undefined }));
@@ -466,6 +473,7 @@ export function compileScene(input: SceneInput): CompiledScene {
     messages: c.messages,
     expandedSize: size,
     materialSize,
+    subsurface: c.subsurface,
     refused,
     lineNodes: [undefined, ...lines.map((l) => l.node)],
   };

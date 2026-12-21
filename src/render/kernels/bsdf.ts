@@ -6,6 +6,11 @@ const LAST = ENERGY_SIZE - 1;
  * The reflection model of both kernels: GGX with height-correlated Smith masking, scaled for
  * multiple scattering (Turquin's 1 + f0 (1 / E - 1)), over Lambert scaled by what the
  * specular leaves. Directions are in the normal's frame, z up. Design: docs/plans/0005.
+ *
+ * With subsurface scattering (plan 0011) the diffuse lobe splits in two: plain Lambert, and a
+ * lobe that the path tracer evaluates by a random walk under the surface. bsdf_eval and
+ * bsdf_sample only know the first; the path kernel takes the second by its own pick, in
+ * [p_spec, p_spec + p_sss) of the lobe number.
  */
 export const BSDF = `
 struct Bsdf {
@@ -19,6 +24,10 @@ struct Bsdf {
   p_spec: f32,
   // total reflection at the view angle
   albedo: vec3f,
+  // the subsurface lobe's weight without the base color, which the walk supplies
+  sss: vec3f,
+  // chance of taking the subsurface lobe
+  p_sss: f32,
 }
 
 struct BsdfEval {
@@ -57,11 +66,19 @@ fn bsdf_make(s: Surface, nv: f32, min_rough: f32) -> Bsdf {
   let e = ggx_energy(nv, rough);
   let multi = 1.0 + f0 * (1.0 / e.x - 1.0);
   let spec = clamp((f0 * (e.x - e.y) + f90 * e.y) * multi, vec3f(0.0), vec3f(1.0));
-  let diffuse = base * (1.0 - metal) * (1.0 - spec);
+  let reflected = base * (1.0 - metal) * (1.0 - spec);
+  let sss_k = select(0.0, clamp(s.subsurface, 0.0, 1.0), SUBSURFACE);
+  let diffuse = reflected * (1.0 - sss_k);
+  let scattered = reflected * sss_k;
   let ls = max(spec.r, max(spec.g, spec.b));
   let ld = max(diffuse.r, max(diffuse.g, diffuse.b));
-  let p_spec = select(0.0, ls / (ls + ld), ls + ld > 1e-6);
-  return Bsdf(diffuse, f0, f90, rough * rough, multi, p_spec, diffuse + spec);
+  let lw = max(scattered.r, max(scattered.g, scattered.b));
+  let total = ls + ld + lw;
+  let live = total > 1e-6;
+  let p_spec = select(0.0, ls / total, live);
+  let p_sss = select(0.0, lw / total, live);
+  let sss = (1.0 - metal) * (1.0 - spec) * sss_k;
+  return Bsdf(diffuse, f0, f90, rough * rough, multi, p_spec, diffuse + scattered + spec, sss, p_sss);
 }
 
 fn bsdf_eval(b: Bsdf, v: vec3f, l: vec3f) -> BsdfEval {
@@ -79,7 +96,12 @@ fn bsdf_eval(b: Bsdf, v: vec3f, l: vec3f) -> BsdfEval {
   let F = b.f0 + (b.f90 - b.f0) * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0);
   let spec = D * vis * F * b.multi * l.z;
   let pdf_spec = D / (2.0 * (v.z + gv));
-  return BsdfEval(spec + b.diffuse * (l.z / PI), b.p_spec * pdf_spec + (1.0 - b.p_spec) * l.z / PI);
+  return BsdfEval(spec + b.diffuse * (l.z / PI), b.p_spec * pdf_spec + max(1.0 - b.p_spec - b.p_sss, 0.0) * l.z / PI);
+}
+
+// A white Lambert surface: where a walk under the surface comes out, its color is already in.
+fn bsdf_lambert() -> Bsdf {
+  return Bsdf(vec3f(1.0), vec3f(0.0), 0.0, 1.0, vec3f(1.0), 0.0, vec3f(1.0), vec3f(0.0), 0.0);
 }
 
 // Visible normals by Dupuy and Benyoub's spherical caps, or the cosine.

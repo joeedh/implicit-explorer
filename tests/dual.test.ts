@@ -342,7 +342,7 @@ describe("noise gradients and Bump", () => {
     const { doc } = bumped(noise(TexNoise));
     const scene = compileDocument(doc);
     golden("dual_bump", scene.wgsl);
-    expect(material(scene.wgsl)).toMatch(/Surface\([^\n]*, t\d+\)/);
+    expect(material(scene.wgsl)).toMatch(/Surface\([^\n]*, t\d+, clamp\(params\[\d+\]\.x, 0\.0, 1\.0\), clamp\(params\[\d+\]\.xyz, vec3f\(0\.002\), vec3f\(1000\.0\)\)\)/);
 
     const flat = shaderDoc();
     const bump = add(flat.g, new ShdBump());

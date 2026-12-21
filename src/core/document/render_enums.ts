@@ -15,6 +15,12 @@ export enum DebugView {
 }
 
 /** How Use Blue makes the pixels' random numbers blue. */
+/** How much of the canvas's pixel grid the renderer traces. Half is a quarter of the pixels. */
+export enum RenderResolution {
+  FULL = 0,
+  HALF = 1,
+}
+
 export enum BlueMethod {
   ROTATION = 0,
   HIERARCHICAL = 1,

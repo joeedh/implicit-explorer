@@ -276,6 +276,8 @@ A physically based surface: plastics, stone, metals and anything between
 | Roughness | number | 0.5 | 0 is a mirror, 1 is fully matte |
 | Metallic | number | 0 | 0 is a non-metal such as plastic, 1 is a metal |
 | Specular | number | 0.5 | How much a non-metal reflects when seen head-on, from 0 to 1. 0.5 is 4%, which suits most materials |
+| Subsurface | number | 0 | How much of the diffuse reflection scatters under the surface before it leaves, as in wax, skin or marble, from 0 to 1. Soft light bleeds past shadow edges. The path tracer simulates it through the shape's inside; the preview only softens the shading. The base color is the color the scattered light has after many scatterings |
+| Subsurface radius | vector | 0.2, 0.2, 0.2 | How far light travels under the surface between scatterings, on average, in scene units. Larger is softer and more translucent. A different value for each of red, green and blue makes the scattered light shift color with depth, as in skin, where red travels furthest. Has an effect only where Subsurface is above 0, and only in the path tracer |
 | Emission | color | 0, 0, 0 | The color of the light the surface gives off |
 | Emission strength | number | 1 | Multiplies the emission color. Can be above 1 |
 | Normal | vector |  | The direction to shade with, such as a Bump node's. Unlinked, it's the surface's own normal |

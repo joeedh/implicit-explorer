@@ -231,22 +231,43 @@ export function makeGpu() {
     const ftile = u[17];
     const ltile = u[19] || u[17];
     if (u[18] && (den.label !== "denoised" || den.size < fw * fh * 8)) err("denoised flag with the wrong buffer");
+    // the canvas pixels per traced pixel, which the canvas covers whole
+    const px = new Float32Array(db.data)[13];
+    if (px !== 1 && px !== 2) err("display pixel scale " + px);
     let full = 0, low = 0, bg = 0;
     const step = S.shadows ? 1 : 4;
     const seen = new Set<number>();
-    for (let y = 0; y < fh; y += step) {
-      for (let x = 0; x < fw; x += step) {
-        const es = Math.floor(y / ftile) * ftw + Math.floor(x / ftile);
-        if (es >= lbase) err("full epoch slot overlaps low");
-        if (epochs.ep[es] === seed && (!S.shadows || accum.count[fb + y * fw + x] > 0)) {
+    const freshAt = (cx: number, cy: number): boolean => {
+      const x = Math.max(0, Math.min(fw - 1, cx));
+      const y = Math.max(0, Math.min(fh - 1, cy));
+      const es = Math.floor(y / ftile) * ftw + Math.floor(x / ftile);
+      if (es >= lbase) err("full epoch slot overlaps low");
+      if (fb + y * fw + x >= accum.content.length) err("display full accum range");
+      if (epochs.ep[es] !== seed || (S.shadows && accum.count[fb + y * fw + x] === 0)) return false;
+      if (S.shadows) seen.add(accum.content[fb + y * fw + x]);
+      return true;
+    };
+    for (let y = 0; y < fh * px; y += step) {
+      for (let x = 0; x < fw * px; x += step) {
+        let any = false;
+        if (px === 1) {
+          any = freshAt(x, y);
+        } else {
+          const gx = (x + 0.5) / px - 0.5;
+          const gy = (y + 0.5) / px - 0.5;
+          for (let k = 0; k < 4; k++) {
+            const wt = ((k & 1) ? gx - Math.floor(gx) : 1 - (gx - Math.floor(gx))) * ((k >> 1) ? gy - Math.floor(gy) : 1 - (gy - Math.floor(gy)));
+            if (freshAt(Math.floor(gx) + (k & 1), Math.floor(gy) + (k >> 1)) && wt > 1e-6) any = true;
+          }
+        }
+        if (any) {
           full++;
-          if (S.shadows) seen.add(accum.content[fb + y * fw + x]);
           continue;
         }
         let have = false;
         if (lw > 0) {
-          const fx = (x + 0.5) / scale - 0.5;
-          const fy = (y + 0.5) / scale - 0.5;
+          const fx = (x + 0.5) / (scale * px) - 0.5;
+          const fy = (y + 0.5) / (scale * px) - 0.5;
           for (let k = 0; k < 4; k++) {
             const ox = k & 1;
             const oy = k >> 1;
@@ -286,7 +307,7 @@ export function makeGpu() {
 }
 
 export const rsDefault = () => ({
-  mode: 1, previewSamples: 32, targetSamples: 256, maxBounces: 4, clampIndirect: 0, useBlue: false, blueMethod: 1, denoise: true, exposure: 0, tonemap: 0,
+  mode: 1, previewSamples: 32, targetSamples: 256, maxBounces: 4, clampIndirect: 0, useBlue: false, blueMethod: 1, resolution: 0, denoise: true, exposure: 0, tonemap: 0,
   sunDirection: [0.45, 0.8, 0.35], sunColor: [1, 1, 1], sunStrength: 3, sunAngle: 1, skyColor: [1, 1, 1], skyStrength: 1, aoStrength: 1, debugView: 0,
 });
 export function makeHost(w: number, h: number) {

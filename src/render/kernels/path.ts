@@ -151,6 +151,25 @@ const NEAR_NORMAL = 4e-4;
 const PH_RAY = 0u;
 const PH_NORMAL = 1u;
 const PH_SHADOW = 2u;
+const PH_WALK = 3u;
+
+// A walk under the surface that hasn't come out after this many evaluations ends the path
+const WALK_ITERS = 400u;
+// Each step of a walk goes at most this share of the distance to the surface
+const WALK_STEP = 0.9;
+
+fn wrnd(state: ptr<function, u32>) -> f32 {
+  *state = pcg(*state);
+  return f32(*state >> 8u) / 16777216.0;
+}
+
+// The albedo of one scattering that makes a walk of many reflect the multiple scattering
+// albedo a: van de Hulst's inversion, as fitted by Chiang et al. (2016).
+fn sss_albedo(a: vec3f) -> vec3f {
+  let x = clamp(a, vec3f(0.0), vec3f(1.0));
+  let k = 4.09712 + 4.20863 * x - sqrt(9.59217 + 41.6808 * x + 17.7126 * x * x);
+  return clamp(vec3f(1.0) - k * k, vec3f(0.0), vec3f(1.0));
+}
 
 // The clamp setting applies to light that scattered at least twice.
 fn limit_light(c: vec3f, scatterings: u32) -> vec3f {
@@ -168,7 +187,7 @@ fn power_weight(a: f32, b: f32) -> f32 {
 }
 
 fn finite_surface(s: Surface) -> bool {
-  return finite3(s.base_color) && finite3(s.emission) && finite3(vec3f(s.roughness, s.metallic, s.specular));
+  return finite3(s.base_color) && finite3(s.emission) && finite3(vec3f(s.roughness, s.metallic, s.specular)) && finite3(vec3f(s.subsurface, 0.0, 0.0)) && finite3(s.sss_radius);
 }
 
 fn trace_sample(px: vec2u, round: u32) -> Sample {
@@ -230,13 +249,81 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
   var jmean = vec3f(0.0);
   var jsame = true;
   var jmin = 1e30;
+  // the mean of the four normal taps' distances is the distance at P, to first order
+  var dsum = 0.0;
+  // the vertex being shaded is where a walk under the surface came out
+  var exiting = false;
+  // the path goes into a walk once the shadow ray at its entry is done
+  var walk_next = false;
+  var walk_start = vec3f(0.0);
+  var walk_dir = vec3f(0.0);
+  // distance to the next scattering
+  var walk_left = 0.0;
+  var walk_state = 0u;
+  var walk_iters = 0u;
+  var walk_events = 0u;
+  var walk_mfp = 0.2;
+  var walk_color = vec3f(0.0);
+  var walk_albedo = vec3f(0.0);
+  // how close to the surface counts as out, and where the walk came in
+  var walk_eps = 1e-4;
+  var walk_entry = vec3f(0.0);
 
   for (var n = 0u; n < frame.limits.x; n++) {
     let h = sdf_root(q);
     let d = h.d;
     iters++;
 
-    if (phase != PH_NORMAL) {
+    if (phase == PH_WALK) {
+      if (SUBSURFACE) {
+        // Under the surface, d is negative: the distance to the surface is at least -d, so a step
+        // of up to that stays inside. The walk ends when it gets within an eps of the surface.
+        walk_iters++;
+        let room = -d;
+        let eps = walk_eps;
+        let gave_up = walk_iters > WALK_ITERS;
+        if (room < eps || gave_up) {
+          if (gave_up) {
+            // A walk this deep (about 18 mean free paths) is in diffusion's regime, where the share
+            // that still comes back decays as exp(-depth sqrt(3 (1 - albedo))). It comes out near
+            // its entry. In a half-space that measures 0.31 at albedo 0.9 where this gives 0.24.
+            through *= exp(-max(room, 0.0) / walk_mfp * sqrt(3.0 * (vec3f(1.0) - walk_albedo)));
+            P = walk_entry;
+          } else {
+            P = q;
+            if (walk_events == 0u) {
+              // it went straight through, as through a thin plate: no brighter than the color
+              through *= walk_color;
+            }
+          }
+          N = vec3f(0.0);
+          dsum = 0.0;
+          jsum = mat3x3f();
+          jmean = vec3f(0.0);
+          jsame = true;
+          jmin = 1e30;
+          spacing = max(1e-4, NEAR_NORMAL * first);
+          exiting = true;
+          i = 0u;
+          phase = PH_NORMAL;
+        } else {
+          let stride = WALK_STEP * room;
+          if (walk_left <= stride) {
+            q += walk_dir * walk_left;
+            through *= walk_albedo;
+            walk_events++;
+            let uz = 1.0 - 2.0 * wrnd(&walk_state);
+            let ur = sqrt(max(1.0 - uz * uz, 0.0));
+            let uphi = 2.0 * PI * wrnd(&walk_state);
+            walk_dir = vec3f(ur * cos(uphi), ur * sin(uphi), uz);
+            walk_left = -log(max(1.0 - wrnd(&walk_state), 1e-6)) * walk_mfp;
+          } else {
+            q += walk_dir * stride;
+            walk_left -= stride;
+          }
+        }
+      }
+    } else if (phase != PH_NORMAL) {
       let camera = phase == PH_RAY && depth == 0u;
       if (i == 0u && !camera) {
         // shapes whose distances are scaled down would be hit at once otherwise
@@ -282,7 +369,12 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
           rd = next_rd;
           t = 0.0;
           i = 0u;
-          phase = PH_RAY;
+          if (walk_next) {
+            phase = PH_WALK;
+            q = walk_start;
+          } else {
+            phase = PH_RAY;
+          }
         } else if (!hit) {
           var c = sky_gradient(rd);
           if (sun_on && in_sun(rd) && (SUN_BY_CHANCE || camera)) {
@@ -302,6 +394,7 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
           }
           spacing = select(max(1e-4, NEAR_NORMAL * first), max(1e-4, cone * t), camera);
           N = vec3f(0.0);
+          dsum = 0.0;
           jsum = mat3x3f();
           jmean = vec3f(0.0);
           jsame = true;
@@ -312,6 +405,7 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
       }
     } else {
       N += tet(i) * d;
+      dsum += d;
       if (LOCAL_JACOBIAN) {
         let dl = h.plocal - plocal;
         let tt = tet(i);
@@ -323,20 +417,28 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
       i++;
       if (i >= 4u) {
         let nl = length(N);
-        let V = -rd;
-        N = face_viewer(select(V, N / max(nl, 1e-30), nl > 1e-20), V);
-        var J = mat3x3f();
-        if (LOCAL_JACOBIAN) {
-          J = local_jacobian(jsum, jmean, jmin, spacing, jsame);
-        }
-        let s = eval_material(mat, ShadeInput(P, plocal, N, V, J));
-        if (!finite_surface(s)) {
-          break;
-        }
-        let emission = max(s.emission, vec3f(0.0));
-        light += limit_light(through * emission, depth);
-        if (depth >= max_depth) {
-          break;
+        var V = -rd;
+        let Ng = select(V, N / max(nl, 1e-30), nl > 1e-20);
+        // a walk comes out heading outward, so its exit faces away from the ray
+        V = select(V, Ng, exiting);
+        N = face_viewer(Ng, V);
+        let d_here = dsum * 0.25;
+        var s = surface_default(N);
+        var emission = vec3f(0.0);
+        if (!exiting) {
+          var J = mat3x3f();
+          if (LOCAL_JACOBIAN) {
+            J = local_jacobian(jsum, jmean, jmin, spacing, jsame);
+          }
+          s = eval_material(mat, ShadeInput(P, plocal, N, V, J));
+          if (!finite_surface(s)) {
+            break;
+          }
+          emission = max(s.emission, vec3f(0.0));
+          light += limit_light(through * emission, depth);
+          if (depth >= max_depth) {
+            break;
+          }
         }
 
         // the BSDF works in the shading normal's frame; offsets and the guide keep N
@@ -344,8 +446,12 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
         let m = onb(Ns);
         let vl = V * m;
         let v = vec3f(vl.xy, max(vl.z, 1e-4));
-        let b = bsdf_make(s, v.z, min_rough);
-        if (!g_done) {
+        // where a walk came out, its albedo has been applied already
+        var b = bsdf_lambert();
+        if (!exiting) {
+          b = bsdf_make(s, v.z, min_rough);
+        }
+        if (!g_done && !exiting) {
           // the guides see through smooth metals, to what they reflect
           g_color *= clamp(b.albedo + emission, vec3f(0.02), vec3f(1.0));
           g_normal = N;
@@ -370,10 +476,47 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
           pending = limit_light(through * e.f * sun_rad * (above * w / sun_pdf), depth + 1u);
         }
 
-        let l = bsdf_sample(b, v, u_dir, u_pick.x);
+        // the subsurface lobe sits between the specular one and the diffuse one
+        let into_walk = SUBSURFACE && !exiting && u_pick.x >= b.p_spec && u_pick.x < b.p_spec + b.p_sss;
+        let l = bsdf_sample(b, v, u_dir, select(u_pick.x, 2.0, into_walk));
         let e = bsdf_eval(b, v, l);
         alive = e.pdf > 0.0;
-        if (alive) {
+        walk_next = false;
+        if (into_walk) {
+          through *= b.sss / max(b.p_sss, 1e-6);
+          // the cosine sample, turned inward
+          next_rd = -normalize(m * l);
+          alive = dot(next_rd, N) < 0.0 && max(through.r, max(through.g, through.b)) > 0.0;
+          if (alive) {
+            walk_next = true;
+            walk_color = clamp(s.base_color, vec3f(0.0), vec3f(1.0));
+            walk_albedo = sss_albedo(walk_color);
+            // the walk's own random numbers keep the others in step between pixels
+            let uw = rnd2(&rng);
+            walk_state = pcg(u32(uw.x * 16777216.0) ^ pcg(u32(uw.y * 16777216.0) ^ 0x9e3779b9u));
+            // Radii that differ by channel: each walk is for one channel, picked at random, with
+            // that channel's radius and albedo. It carries three times the weight there and none
+            // in the others, which is unbiased in each channel.
+            let radii = clamp(s.sss_radius, vec3f(0.002), vec3f(1000.0));
+            var mask = vec3f(1.0);
+            walk_mfp = radii.x;
+            if (any(radii != vec3f(radii.x))) {
+              let c = min(u32(wrnd(&walk_state) * 3.0), 2u);
+              mask = vec3f(select(0.0, 1.0, c == 0u), select(0.0, 1.0, c == 1u), select(0.0, 1.0, c == 2u));
+              walk_mfp = dot(radii, mask);
+              through *= 3.0 * mask;
+            }
+            // short compared to the mean free path, or the walk's first and last flights are cut
+            walk_eps = clamp(min(max(1e-4, NEAR_NORMAL * first), 0.02 * walk_mfp), 2e-5, 1e-2);
+            walk_entry = P;
+            walk_events = 0u;
+            walk_iters = 0u;
+            // P can lie outside the surface by up to the hit distance
+            walk_start = P - N * (max(d_here, 0.0) + 2.0 * walk_eps);
+            walk_dir = next_rd;
+            walk_left = -log(max(1.0 - wrnd(&walk_state), 1e-6)) * walk_mfp;
+          }
+        } else if (alive) {
           through *= e.f / e.pdf;
           ray_pdf = e.pdf;
           min_rough = max(min_rough, WIDEN * select(1.0, sqrt(b.alpha), u_pick.x < b.p_spec));
@@ -388,13 +531,19 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
           }
         }
 
-        leave = P + N * (2.0 * max(1e-4, NEAR_NORMAL * first));
-        depth++;
+        // a walk that came out deeper than the surface needs its ray started outside it
+        leave = P + N * (2.0 * max(1e-4, NEAR_NORMAL * first) + select(0.0, max(-d_here, 0.0), exiting));
+        exiting = false;
+        // going into a walk isn't a bounce: the exit vertex is the same one
+        depth += select(1u, 0u, walk_next);
         t = 0.0;
         i = 0u;
         ro = leave;
         if (any(pending > vec3f(0.0))) {
           phase = PH_SHADOW;
+        } else if (walk_next) {
+          phase = PH_WALK;
+          q = walk_start;
         } else if (alive) {
           phase = PH_RAY;
           rd = next_rd;
@@ -408,7 +557,7 @@ fn trace_sample(px: vec2u, round: u32) -> Sample {
       q = ro + rd * t;
     } else if (phase == PH_SHADOW) {
       q = ro + sun_rd * t;
-    } else {
+    } else if (phase == PH_NORMAL) {
       q = P + tet(i) * spacing;
     }
   }

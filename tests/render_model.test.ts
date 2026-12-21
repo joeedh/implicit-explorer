@@ -8,6 +8,7 @@ import {
   frameBudget,
   growthTiles,
   maxIterations,
+  SSS_ITERATIONS,
   newEstimate,
   pickScale,
   pickTileSize,
@@ -124,6 +125,9 @@ describe("schedule model", () => {
 
   it("bounds a tile's worst case by its size", () => {
     expect(maxIterations("preview", 64)).toBe(MAX_PREVIEW_ITERATIONS);
+    expect(maxIterations("preview", 4, true)).toBe(MAX_PREVIEW_ITERATIONS);
+    expect(maxIterations("path", 1, true)).toBe(1024 + SSS_ITERATIONS);
+    expect(maxIterations("path", 64, true)).toBe(4096 + SSS_ITERATIONS);
     expect([1, 4, 8, 16, 64].map((b) => maxIterations("path", b))).toEqual([1024, 1024, 2048, 4096, 4096]);
     expect(pickTileSize(newEstimate(), 1024, 500)).toBe(MIN_TILE);
     for (const msPerIter of [1e-9, 1e-5, 1.2e-4, 3e-4, 1e-3]) {

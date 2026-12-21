@@ -16,9 +16,18 @@ export const MAX_SHADOW = 96;
 export const AO_TAPS = 5;
 export const MAX_PREVIEW_ITERATIONS = MAX_MARCH + 4 + MAX_SHADOW + AO_TAPS;
 
+/**
+ * What scenes with subsurface scattering add to a path's evaluations: room for a few walks
+ * under the surface, which the path kernel gives up after 400 evaluations each.
+ */
+export const SSS_ITERATIONS = 1536;
+
 /** sdf evaluations one sample of a kernel can make at most. A path that gets there ends. */
-export function maxIterations(kind: KernelKind, maxBounces: number): number {
-  return kind === "path" ? Math.max(1024, Math.min(4096, 256 * maxBounces)) : MAX_PREVIEW_ITERATIONS;
+export function maxIterations(kind: KernelKind, maxBounces: number, subsurface = false): number {
+  if (kind !== "path") {
+    return MAX_PREVIEW_ITERATIONS;
+  }
+  return Math.max(1024, Math.min(4096, 256 * maxBounces)) + (subsurface ? SSS_ITERATIONS : 0);
 }
 
 /** Low-stage scales, in pixels per low-res pixel along each axis. */

@@ -15,6 +15,8 @@ const MAX_SHADOW = ${MAX_SHADOW}u;
 const AO_TAPS = ${AO_TAPS}u;
 const MAX_ITER = ${MAX_PREVIEW_ITERATIONS}u;
 const SAMPLE_MAX = 64.0;
+// how far past the terminator subsurface scattering lights, as a share of the cosine
+const SSS_WRAP = 0.5;
 
 const PH_MARCH = 0u;
 const PH_NORMAL = 1u;
@@ -45,10 +47,19 @@ fn shade(s: Surface, N: vec3f, V: vec3f, shadow: f32, occ: f32) -> vec3f {
     return srgb(clamp(b.albedo, vec3f(0.0), vec3f(1.0)));
   }
   let sh = shadow * shadow * (3.0 - 2.0 * shadow);
-  let direct = bsdf_eval(b, v, frame.sun_dir.xyz * m).f * PI * frame.sun_color.rgb * sh;
+  var direct = bsdf_eval(b, v, frame.sun_dir.xyz * m).f * PI * frame.sun_color.rgb * sh;
+  let scattered = b.sss * clamp(s.base_color, vec3f(0.0), vec3f(1.0));
+  if (SUBSURFACE && b.p_sss > 0.0) {
+    // The preview has no inside to walk through: the light wraps past the terminator, and
+    // the shadow's edge softens by as much.
+    let nl = dot(N, frame.sun_dir.xyz);
+    let core = clamp(nl, 0.0, 1.0);
+    let wrapped = clamp((nl + SSS_WRAP) / (1.0 + SSS_WRAP), 0.0, 1.0);
+    direct += scattered * frame.sun_color.rgb * (core * sh + max(wrapped - core, 0.0) * mix(sh, 1.0, 0.6));
+  }
   let ao = pow(clamp(1.0 - 3.0 * occ, 0.0, 1.0), max(frame.sky.w, 0.0));
   let hemi = mix(0.25, 1.0, 0.5 + 0.5 * N.y);
-  let ambient = frame.sky.rgb * hemi * ao * (b.diffuse + b.f0 * 0.25);
+  let ambient = frame.sky.rgb * hemi * ao * (b.diffuse + scattered + b.f0 * 0.25);
   return direct + ambient + max(s.emission, vec3f(0.0));
 }
 

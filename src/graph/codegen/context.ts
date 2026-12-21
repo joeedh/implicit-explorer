@@ -91,6 +91,12 @@ export interface EmitContext {
   scalesDistance(): void;
 
   /**
+   * Says this node's surface may scatter light under it, so the path tracer compiles in its
+   * random walk. A node calls it when its subsurface weight is linked or above 0.
+   */
+  usesSubsurface(): void;
+
+  /**
    * The gradient of float input `name` with respect to world position, as vec3f WGSL. The
    * input's subtree is emitted in dual mode (plan 0008), and a constant one gives a zero
    * vector. Only shader graphs support it so far. A node that calls it lists the input in its

@@ -1,4 +1,5 @@
 const LOCAL_JACOBIAN = false;
+const SUBSURFACE = false;
 
 struct SdfHit {
   d: f32,
@@ -27,6 +28,10 @@ struct Surface {
   specular: f32,
   // the normal to shade with; the kernels sanitize it and fall back to the geometric one
   normal: vec3f,
+  // the share of the diffuse reflection that scatters under the surface, 0 to 1
+  subsurface: f32,
+  // the mean free path of that scattering in each color channel, in scene units
+  sss_radius: vec3f,
 }
 
 fn sdf_empty(p: vec3f) -> SdfHit {
@@ -39,7 +44,7 @@ fn sdf_hit(d: f32, p: vec3f) -> SdfHit {
 }
 
 fn surface_default(n: vec3f) -> Surface {
-  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n);
+  return Surface(vec3f(0.8), 0.5, 0.0, vec3f(0.0), 0.5, n, 0.0, vec3f(0.2));
 }
 
 fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
@@ -50,6 +55,8 @@ fn surface_mix(a: Surface, b: Surface, t: f32) -> Surface {
     mix(a.emission, b.emission, t),
     mix(a.specular, b.specular, t),
     mix(a.normal, b.normal, t),
+    mix(a.subsurface, b.subsurface, t),
+    mix(a.sss_radius, b.sss_radius, t),
   );
 }
 
@@ -187,7 +194,7 @@ fn material_1(si: ShadeInput) -> Surface {
   let t4 = D1(t1.v.z, vec3f(t1.d[0].z, t1.d[1].z, t1.d[2].z));
   let t5 = d1_mul(t2, t3);
   let t6 = d_finite3(t5.d);
-  let t7 = Surface(clamp(t6, vec3f(0.0), vec3f(1.0)), clamp(t5.v, 0.0, 1.0), clamp(params[0].x, 0.0, 1.0), max(params[2].xyz, vec3f(0.0)) * max(params[3].x, 0.0), clamp(params[1].x, 0.0, 1.0), si.N);
+  let t7 = Surface(clamp(t6, vec3f(0.0), vec3f(1.0)), clamp(t5.v, 0.0, 1.0), clamp(params[0].x, 0.0, 1.0), max(params[2].xyz, vec3f(0.0)) * max(params[3].x, 0.0), clamp(params[1].x, 0.0, 1.0), si.N, clamp(params[4].x, 0.0, 1.0), clamp(params[5].xyz, vec3f(0.002), vec3f(1000.0)));
   return t7;
 }
 
